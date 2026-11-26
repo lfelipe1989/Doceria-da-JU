@@ -2759,18 +2759,28 @@ async function carregarFinanceiro() {
     const todosOsPags = todosIds.length ? await supaFetch('pagamentos?pedido_id=in.('+todosIds.join(',')+')'): [];
 
     const porCliente={};
+    // Pedidos já vêm ordenados por criado_em asc — o último telefone de cada cliente será o mais recente
     todosOsPedidos.forEach(p=>{
       const pagsPed=todosOsPags.filter(pg=>pg.pedido_id===p.id);
       const totalPago=pagsPed.reduce((s,pg)=>s+parseFloat(pg.valor),0);
       const emAberto = parseFloat(p.total) - totalPago;
       // Só inclui pedidos com saldo em aberto
       if (emAberto <= 0.01) return;
-      const k = p.cliente_telefone + '||' + p.cliente_nome.trim().toLowerCase();
-      if(!porCliente[k])porCliente[k]={nome:p.cliente_nome,tel:p.cliente_telefone,pedidos:[],total:0,recebido:0};
+      // Chave só pelo nome normalizado — evita duplicar cliente com telefones diferentes
+      const k = p.cliente_nome.trim().toLowerCase().replace(/\s+/g,' ');
+      if(!porCliente[k]){
+        porCliente[k]={nome:p.cliente_nome,tel:p.cliente_telefone,tels:new Set([p.cliente_telefone]),pedidos:[],total:0,recebido:0};
+      } else {
+        // Atualiza telefone para o mais recente e acumula todos os telefones
+        porCliente[k].tel = p.cliente_telefone;
+        porCliente[k].tels.add(p.cliente_telefone);
+      }
       porCliente[k].pedidos.push({...p, pagamentos:pagsPed, totalPago});
       porCliente[k].total+=parseFloat(p.total);
       porCliente[k].recebido+=totalPago;
     });
+    // Converte Set de tels para string exibível
+    Object.values(porCliente).forEach(c => { c.tels = [...c.tels]; });
     dadosFinanceiros = porCliente;
     renderContasAberto(Object.values(porCliente));
   } catch(e) { showToast('Erro ao carregar financeiro.'); }
@@ -2780,14 +2790,16 @@ function renderContasAberto(clientes) {
   const comAberto = clientes.filter(c=>c.total-c.recebido>0.01).sort((a,b)=>(b.total-b.recebido)-(a.total-a.recebido));
   document.getElementById('contas-tbody').innerHTML = comAberto.length ? comAberto.map(c => {
     const aberto = (c.total-c.recebido).toFixed(2).replace('.',',');
+    const telDisplay = c.tels && c.tels.length > 1 ? c.tels.join(' / ') : c.tel;
+    const nomeKey = c.nome.trim().toLowerCase().replace(/\s+/g,' ');
     return `<tr>
       <td><strong>${c.nome}</strong></td>
-      <td style="color:var(--muted)">${c.tel}</td>
+      <td style="color:var(--muted);font-size:0.8rem;">${telDisplay}</td>
       <td>${c.pedidos.length}</td>
       <td>R$ ${c.total.toFixed(2).replace('.',',')}</td>
       <td>R$ ${c.recebido.toFixed(2).replace('.',',')}</td>
       <td class="em-aberto">R$ ${aberto}</td>
-      <td><button class="action-btn btn-pay" onclick="abrirExtrato('${c.tel}','${c.nome.replace(/'/g,"\\'")}')">📋 Extrato</button></td>
+      <td><button class="action-btn btn-pay" onclick="abrirExtrato('${nomeKey}')">📋 Extrato</button></td>
     </tr>`;
   }).join('') :
     '<tr><td colspan="7" style="color:var(--muted);text-align:center;padding:1.5rem;">✅ Nenhuma conta em aberto no período!</td></tr>';
@@ -2805,19 +2817,22 @@ function buscarClienteFinanceiro(val) {
     .filter(c => c.nome.toLowerCase().includes(val.toLowerCase()) || c.tel.includes(val))
     .slice(0, 6);
   if (!filtrados.length) { list.classList.remove('show'); return; }
-  list.innerHTML = filtrados.map(c =>
-    `<div class="autocomplete-item" onclick="selecionarClienteFinanceiro('${c.tel}','${c.nome.replace(/'/g,"\\'")}')">
+  list.innerHTML = filtrados.map(c => {
+    const nomeKey = c.nome.trim().toLowerCase().replace(/\s+/g,' ').replace(/'/g,"\\'");
+    const telDisplay = c.tels && c.tels.length > 1 ? c.tels.join(' / ') : c.tel;
+    return `<div class="autocomplete-item" onclick="selecionarClienteFinanceiro('${nomeKey}','${c.nome.replace(/'/g,"\\'")}')">
       <div class="ac-name">${c.nome}</div>
-      <div class="ac-tel">${c.tel}</div>
-    </div>`).join('');
+      <div class="ac-tel">${telDisplay}</div>
+    </div>`;
+  }).join('');
   list.classList.add('show');
 }
 
-function selecionarClienteFinanceiro(tel, nome) {
-  document.getElementById('fin-busca-cliente').value = nome;
+function selecionarClienteFinanceiro(nomeKey, nomeDisplay) {
+  document.getElementById('fin-busca-cliente').value = nomeDisplay;
   document.getElementById('fin-autocomplete-list').classList.remove('show');
   document.getElementById('fin-limpar-busca').style.display = 'inline-block';
-  const cliente = dadosFinanceiros[tel];
+  const cliente = dadosFinanceiros[nomeKey];
   if (cliente) renderContasAberto([cliente]);
   else renderContasAberto([]);
 }
@@ -2832,14 +2847,14 @@ function limparBuscaFinanceiro() {
 let dadosFinanceiros = {};
 let extratoAtual = null;
 
-function abrirExtrato(tel, nome) {
-  const k = tel + '||' + (nome||'').trim().toLowerCase();
-  const c = dadosFinanceiros[k];
+function abrirExtrato(nomeKey) {
+  const c = dadosFinanceiros[nomeKey];
   if (!c) return;
   extratoAtual = c;
 
+  const telDisplay = c.tels && c.tels.length > 1 ? c.tels.join(' / ') : c.tel;
   document.getElementById('extrato-cliente-info').innerHTML =
-    `<strong>${c.nome}</strong> · ${c.tel}`;
+    `<strong>${c.nome}</strong> · ${telDisplay}`;
 
   // Ordena do mais antigo para o mais recente
   const pedidosAbertos = c.pedidos
@@ -2991,10 +3006,22 @@ function copiarExtrato() {
 function enviarExtratoWhatsapp() {
   const c = extratoAtual;
   if (!c) return;
-  const num = c.tel.replace(/\D/g,'');
-  const br = num.startsWith('55') ? num : '55'+num;
   const txt = gerarTextoExtrato();
-  window.open('https://wa.me/'+br+'?text='+encodeURIComponent(txt),'_blank');
+
+  // Se tiver mais de um telefone cadastrado, pergunta qual usar
+  if (c.tels && c.tels.length > 1) {
+    const opcoes = c.tels.map((t,i) => `${i+1}) ${t}`).join('\n');
+    const escolha = prompt(`"${c.nome}" tem ${c.tels.length} telefones cadastrados.\nEscolha o número (1 a ${c.tels.length}):\n\n${opcoes}`);
+    const idx = parseInt(escolha) - 1;
+    if (isNaN(idx) || idx < 0 || idx >= c.tels.length) return;
+    const num = c.tels[idx].replace(/\D/g,'');
+    const br = num.startsWith('55') ? num : '55'+num;
+    window.open('https://wa.me/'+br+'?text='+encodeURIComponent(txt),'_blank');
+  } else {
+    const num = c.tel.replace(/\D/g,'');
+    const br = num.startsWith('55') ? num : '55'+num;
+    window.open('https://wa.me/'+br+'?text='+encodeURIComponent(txt),'_blank');
+  }
   showToast('💬 Abrindo WhatsApp para '+c.nome);
 }
 
