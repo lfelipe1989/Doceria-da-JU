@@ -2754,33 +2754,49 @@ async function carregarFinanceiro() {
 
     // Contas em aberto — busca TODOS os pedidos de todos os tempos, sem filtro de período
     // para não perder pedidos antigos que ainda estão em aberto
-    const todosOsPedidos = await supaFetch('pedidos?estabelecimento_id=eq.'+estabelecimentoId+'&order=criado_em.asc');
+    const [todosOsPedidos, clientesCadastrados] = await Promise.all([
+      supaFetch('pedidos?estabelecimento_id=eq.'+estabelecimentoId+'&order=criado_em.asc'),
+      supaFetch('clientes?estabelecimento_id=eq.'+estabelecimentoId+'&order=nome.asc')
+    ]);
     const todosIds = todosOsPedidos.map(d=>d.id);
     const todosOsPags = todosIds.length ? await supaFetch('pagamentos?pedido_id=in.('+todosIds.join(',')+')'): [];
 
+    // Monta índice de clientes cadastrados pelo nome normalizado
+    const cadastroPorNome = {};
+    clientesCadastrados.forEach(c => {
+      const k = c.nome.trim().toLowerCase().replace(/\s+/g,' ');
+      cadastroPorNome[k] = c;
+    });
+
     const porCliente={};
-    // Pedidos já vêm ordenados por criado_em asc — o último telefone de cada cliente será o mais recente
     todosOsPedidos.forEach(p=>{
       const pagsPed=todosOsPags.filter(pg=>pg.pedido_id===p.id);
       const totalPago=pagsPed.reduce((s,pg)=>s+parseFloat(pg.valor),0);
       const emAberto = parseFloat(p.total) - totalPago;
-      // Só inclui pedidos com saldo em aberto
       if (emAberto <= 0.01) return;
-      // Chave só pelo nome normalizado — evita duplicar cliente com telefones diferentes
       const k = p.cliente_nome.trim().toLowerCase().replace(/\s+/g,' ');
       if(!porCliente[k]){
         porCliente[k]={nome:p.cliente_nome,tel:p.cliente_telefone,tels:new Set([p.cliente_telefone]),pedidos:[],total:0,recebido:0};
       } else {
-        // Atualiza telefone para o mais recente e acumula todos os telefones
-        porCliente[k].tel = p.cliente_telefone;
         porCliente[k].tels.add(p.cliente_telefone);
       }
       porCliente[k].pedidos.push({...p, pagamentos:pagsPed, totalPago});
       porCliente[k].total+=parseFloat(p.total);
       porCliente[k].recebido+=totalPago;
     });
-    // Converte Set de tels para string exibível
-    Object.values(porCliente).forEach(c => { c.tels = [...c.tels]; });
+
+    // Sobrescreve telefone com o do cadastro atualizado (quando existir)
+    // e usa apenas esse número — ignora números antigos dos pedidos
+    Object.entries(porCliente).forEach(([k, c]) => {
+      const cadastro = cadastroPorNome[k];
+      if (cadastro && cadastro.telefone) {
+        c.tel = cadastro.telefone;
+        c.tels = [cadastro.telefone]; // só o número atual do cadastro
+      } else {
+        c.tels = [...c.tels]; // converte Set para array
+      }
+    });
+
     dadosFinanceiros = porCliente;
     renderContasAberto(Object.values(porCliente));
   } catch(e) { showToast('Erro ao carregar financeiro.'); }
