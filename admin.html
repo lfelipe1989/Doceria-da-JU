@@ -187,6 +187,7 @@
 
   /* REPORTS */
   .report-grid { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+  .rel-metrics { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; margin-bottom:1.5rem; }
   .report-card { background:white; border-radius:var(--radius); border:1px solid var(--border); padding:1.25rem; box-shadow:0 1px 3px rgba(0,0,0,0.04); }
   .report-card-title { font-size:0.68rem; font-weight:700; color:var(--muted); margin-bottom:1rem; text-transform:uppercase; letter-spacing:0.1em; }
   .bar-row { display:flex; align-items:center; gap:10px; margin-bottom:10px; }
@@ -320,6 +321,7 @@
     .metric-val,.fin-metric-val { font-size:1.1rem; }
     .metric-lbl,.fin-metric-lbl { font-size:0.7rem; }
     .report-grid { grid-template-columns:1fr; }
+    .rel-metrics { grid-template-columns:1fr 1fr; gap:8px; }
 
     /* ── PERÍODO ── */
     .periodo-bar { gap:5px; flex-wrap:wrap; }
@@ -1113,12 +1115,15 @@
       <div id="rel-cliente-detalhe" style="display:none;"></div>
 
       <div id="rel-geral-content">
-        <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:1.5rem;">
-          <div class="metric"><div class="metric-val" id="r-receita">—</div><div class="metric-lbl">Recebido (pagas)</div></div>
-          <div class="metric"><div class="metric-val" id="r-pedidos">—</div><div class="metric-lbl">Total pedidos</div></div>
-          <div class="metric"><div class="metric-val" id="r-clientes">—</div><div class="metric-lbl">Clientes únicos</div></div>
-          <div class="metric"><div class="metric-val" id="r-ticket">—</div><div class="metric-lbl">Ticket médio</div></div>
+        <div class="rel-metrics">
+          <div class="metric"><div class="metric-val" id="r-vendido">—</div><div class="metric-lbl">Vendido (total dos pedidos)</div></div>
+          <div class="metric"><div class="metric-val" id="r-receita">—</div><div class="metric-lbl">Recebido</div></div>
+          <div class="metric"><div class="metric-val" id="r-aberto">—</div><div class="metric-lbl">Em aberto</div></div>
+          <div class="metric"><div class="metric-val" id="r-pedidos">—</div><div class="metric-lbl">Pedidos</div></div>
+          <div class="metric"><div class="metric-val" id="r-clientes">—</div><div class="metric-lbl">Clientes</div></div>
+          <div class="metric"><div class="metric-val" id="r-ticket">—</div><div class="metric-lbl">Ticket médio (vendido ÷ pedidos)</div></div>
         </div>
+        <div id="r-aviso" style="display:none;font-size:0.75rem;color:var(--muted);margin:-0.75rem 0 1.25rem;"></div>
         <div class="report-grid">
           <div class="report-card">
             <div class="report-card-title">Sabores mais vendidos <span id="sabores-total" style="font-weight:500;color:var(--brown);"></span></div>
@@ -1136,20 +1141,20 @@
               <div style="display:flex;gap:6px;flex-wrap:wrap;" id="dow-legenda"></div>
             </div>
             <div id="dow-chart" style="display:flex;flex-direction:column;gap:6px;"></div>
-            <div style="font-size:0.72rem;color:var(--muted);margin-top:0.75rem;text-align:right;">Baseado nos pedidos do período selecionado</div>
+            <div style="font-size:0.72rem;color:var(--muted);margin-top:0.75rem;text-align:right;">Média = total ÷ quantas vezes aquele dia da semana ocorreu no período · considera o período e o cliente filtrados</div>
           </div>
 
           <!-- PREVISÃO DE ESTOQUE -->
           <div class="report-card" style="grid-column:1/-1;">
             <div class="report-card-title" style="margin-bottom:0.75rem;">⏱️ Previsão de duração do estoque</div>
-            <p style="font-size:0.78rem;color:var(--muted);margin-bottom:1rem;">Baseado na média diária de vendas do período e no estoque atual cadastrado.</p>
+            <p style="font-size:0.78rem;color:var(--muted);margin-bottom:1rem;">Baseado na média de vendas por dia da semana das últimas 8 semanas (todos os clientes, independente do período filtrado) e no estoque atual cadastrado.</p>
             <div id="previsao-estoque-lista"></div>
           </div>
 
-          <div class="report-card" style="grid-column:1/-1;">
-            <div class="report-card-title">Por cliente — média semanal de cookies</div>
+          <div class="report-card" id="rel-card-clientes" style="grid-column:1/-1;">
+            <div class="report-card-title">Por cliente — média semanal de cookies <span style="font-weight:400;font-size:0.72rem;color:var(--muted);">(toque no cliente para filtrar)</span></div>
             <table class="client-table">
-              <thead><tr><th>Cliente</th><th>Telefone</th><th>Pedidos</th><th>Cookies</th><th>Média/semana</th><th>Total</th></tr></thead>
+              <thead><tr><th>Cliente</th><th>Telefone</th><th>Pedidos</th><th>Cookies</th><th>Média/semana</th><th>Vendido</th><th>Em aberto</th></tr></thead>
               <tbody id="clientes-tbody"></tbody>
             </table>
           </div>
@@ -1651,6 +1656,27 @@ async function supaFetch(path, method='GET', body=null) {
   return method==='PATCH'||method==='DELETE' ? null : res.json();
 }
 
+// Busca TODAS as linhas de uma consulta, em páginas (o Supabase devolve no máximo 1000 por chamada).
+// A consulta precisa ter 'order' para a paginação ser estável.
+async function supaFetchAll(path, pageSize=1000) {
+  const base = { 'apikey':SUPABASE_KEY, 'Authorization':'Bearer '+SUPABASE_KEY, 'Content-Type':'application/json', 'Prefer':'count=exact', 'Range-Unit':'items' };
+  const out = []; let from = 0, total = null;
+  for (let guard=0; guard<200; guard++) {
+    const res = await fetch(SUPABASE_URL+'/rest/v1/'+path, { headers:{ ...base, 'Range':from+'-'+(from+pageSize-1) } });
+    if (res.status===416) break; // além do fim
+    if (!res.ok) throw new Error(await res.text());
+    const rows = await res.json();
+    for (const r of rows) out.push(r);
+    const cr = res.headers.get('Content-Range'); // ex.: 0-999/2050
+    const m = cr && cr.match(/\/(\d+)$/);
+    if (m) total = parseInt(m[1],10);
+    if (!rows.length) break;
+    from += rows.length;
+    if (total !== null ? from >= total : rows.length < pageSize) break;
+  }
+  return out;
+}
+
 // ── PEDIDOS ────────────────────────────────
 const statusMap = {
   waiting:  { label:'Aguardando', badge:'badge-wait',     next:'accepted',  nextLabel:'✓ Aceitar',        nextClass:'btn-accept' },
@@ -1701,11 +1727,11 @@ async function carregarPedidos() {
     const periodo = periodos.ped || 'hoje';
     const range = getRangeQuery('ped');
     const query = range
-      ? 'pedidos?estabelecimento_id=eq.'+estabelecimentoId+'&'+range+'&order=criado_em.desc'
-      : 'pedidos?estabelecimento_id=eq.'+estabelecimentoId+'&order=criado_em.desc';
+      ? 'pedidos?estabelecimento_id=eq.'+estabelecimentoId+'&'+range+'&order=criado_em.desc,id.desc'
+      : 'pedidos?estabelecimento_id=eq.'+estabelecimentoId+'&order=criado_em.desc,id.desc';
     const [pedidos, pags] = await Promise.all([
-      supaFetch(query),
-      supaFetch('pagamentos?estabelecimento_id=eq.'+estabelecimentoId+'&select=*&order=criado_em.desc')
+      supaFetchAll(query),
+      supaFetchAll('pagamentos?estabelecimento_id=eq.'+estabelecimentoId+'&select=*&order=criado_em.desc,id.desc')
     ]);
     todosOsPedidos = pedidos;
     todosPagamentos = pags;
@@ -1725,8 +1751,8 @@ async function carregarPedidos() {
 async function carregarPedidosPorCliente(tel) {
   try {
     const [pedidos, pags] = await Promise.all([
-      supaFetch('pedidos?estabelecimento_id=eq.'+estabelecimentoId+'&cliente_telefone=eq.'+encodeURIComponent(tel)+'&order=criado_em.desc'),
-      supaFetch('pagamentos?estabelecimento_id=eq.'+estabelecimentoId+'&select=*&order=criado_em.desc')
+      supaFetchAll('pedidos?estabelecimento_id=eq.'+estabelecimentoId+'&cliente_telefone=eq.'+encodeURIComponent(tel)+'&order=criado_em.desc,id.desc'),
+      supaFetchAll('pagamentos?estabelecimento_id=eq.'+estabelecimentoId+'&select=*&order=criado_em.desc,id.desc')
     ]);
     todosOsPedidos = pedidos;
     todosPagamentos = pags;
@@ -2395,244 +2421,289 @@ function getRangeQuery(secao) {
 }
 
 
-async function carregarRelatorios() {
+// ── Helpers do relatório ───────────────────
+const DIAS_SEMANA = ['Domingo','Segunda','Terça','Quarta','Quinta','Sexta','Sábado'];
+const CORES_SABOR = {'Nutella':'#F2A7C3','Red Velvet':'#D4759C','Oreo':'#4A2410'};
+const CORES_FALLBACK = ['#F2A7C3','#D4759C','#4A2410','#5BC8C0','#E94560'];
+const fmtBRL = v => 'R$ '+v.toFixed(2).replace('.',',');
+const INVISIVEIS = /[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
+
+// Telefone sem caracteres invisíveis (copiados do WhatsApp) e com hífen normal
+function limparTel(t) { return String(t||'').replace(INVISIVEIS,'').replace(/[\u2010-\u2015]/g,'-').trim(); }
+// Chave do cliente: nome normalizado (o mesmo cliente pode ter vários telefones)
+function chaveCliente(nome) { return String(nome||'').replace(INVISIVEIS,'').trim().toLowerCase().replace(/\s+/g,' '); }
+// Data (YYYY-MM-DD) no fuso de Brasília
+function dataBR(d) { return d.toLocaleDateString('en-CA',{timeZone:'America/Sao_Paulo'}); }
+function dowBR(d) { return new Date(dataBR(d)+'T12:00:00Z').getUTCDay(); }
+function somaDiasStr(str, n) { return new Date(Date.parse(str+'T12:00:00Z')+n*864e5).toISOString().slice(0,10); }
+// Quantas vezes cada dia da semana ocorre entre duas datas (YYYY-MM-DD, inclusive)
+function contarOcorrenciasDow(iniStr, fimStr) {
+  const oc = Array(7).fill(0);
+  let t = Date.parse(iniStr+'T12:00:00Z'); const fim = Date.parse(fimStr+'T12:00:00Z');
+  while (t <= fim) { oc[new Date(t).getUTCDay()]++; t += 864e5; }
+  return oc;
+}
+
+// Período escolhido como datas (mesma regra do getRangeQuery, mas para filtrar em JS)
+function getRangeJS(secao) {
+  const p = periodos[secao];
+  const brt = new Date(new Date().toLocaleString('en-US',{timeZone:'America/Sao_Paulo'}));
+  const pad = n => String(n).padStart(2,'0');
+  const fmt = d => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+  const inicio = d => new Date(`${fmt(d)}T00:00:00-03:00`);
+  if (p==='hoje') return { ini: inicio(brt), fim: null };
+  if (p==='semana') { const i=new Date(brt); i.setDate(brt.getDate()-brt.getDay()); return { ini: inicio(i), fim: null }; }
+  if (p==='mes') return { ini: inicio(new Date(brt.getFullYear(),brt.getMonth(),1)), fim: null };
+  if (p==='custom' && customDatas[secao].ini) return { ini: new Date(customDatas[secao].ini+'T00:00:00-03:00'), fim: new Date(customDatas[secao].fim+'T23:59:59.999-03:00') };
+  return { ini: null, fim: null };
+}
+
+// ── Dados do relatório (pedidos + pagamentos, paginados) ──
+let relCache = { pedidos:null, pags:null, ts:0 };
+let relHist = {};          // histórico por cliente (chave → {primeira, cookies})
+let relCliente = null;     // cliente filtrado: {chave, nome}
+let relSugestoes = [];
+let relSeq = 0;
+
+async function carregarDadosRelatorio(forcar) {
+  if (!forcar && relCache.pedidos && Date.now()-relCache.ts < 30000) return relCache;
+  const [pedidos, pags] = await Promise.all([
+    supaFetchAll('pedidos?estabelecimento_id=eq.'+estabelecimentoId+'&order=criado_em.asc,id.asc'),
+    supaFetchAll('pagamentos?estabelecimento_id=eq.'+estabelecimentoId+'&order=id.asc')
+  ]);
+  const pago = {};
+  pags.forEach(p => { pago[p.pedido_id] = (pago[p.pedido_id]||0) + parseFloat(p.valor||0); });
+  const hist = {};
+  pedidos.forEach(p => {
+    p._chave = chaveCliente(p.cliente_nome);
+    p._dt = new Date(p.criado_em);
+    p._tot = parseFloat(p.total||0);
+    p._pago = pago[p.id]||0;
+    p._cookies = (p.itens||[]).reduce((a,i)=>a+(i.quantidade||0),0);
+    if (!hist[p._chave]) hist[p._chave] = { primeira:p._dt, cookies:0 };
+    hist[p._chave].cookies += p._cookies;
+  });
+  relHist = hist;
+  relCache = { pedidos, pags, ts: Date.now() };
+  todosPedidosCache = pedidos; // a aba Clientes reaproveita
+  return relCache;
+}
+
+function mediaSemanalChave(chave) {
+  const h = relHist[chave];
+  if (!h) return 0;
+  const semanas = Math.max(1, Math.ceil((Date.now()-h.primeira)/(7*864e5)));
+  return h.cookies / semanas;
+}
+
+async function carregarRelatorios(forcar) {
+  const seq = ++relSeq;
   try {
     if (!todosClientes.length) todosClientes = await supaFetch('clientes?estabelecimento_id=eq.'+estabelecimentoId+'&order=nome.asc');
-    const range = getRangeQuery('rel');
-    const data = await supaFetch('pedidos?estabelecimento_id=eq.'+estabelecimentoId+'&'+(range?range+'&':'')+'order=criado_em.desc');
-    const pags = await supaFetch('pagamentos?estabelecimento_id=eq.'+estabelecimentoId+'&select=*');
-    todosPedidosCache = await supaFetch('pedidos?estabelecimento_id=eq.'+estabelecimentoId+'&order=criado_em.asc'); // histórico completo para médias
+    await carregarDadosRelatorio(forcar === true);
+    if (seq !== relSeq) return; // chegou uma resposta mais nova
+    renderRelatorio();
+  } catch(e) {
+    console.error('Relatório:', e);
+    showToast('Erro ao carregar relatórios: '+String(e.message||e).slice(0,90));
+  }
+}
 
-    const recebido = pags.filter(p => data.find(d=>d.id===p.pedido_id)).reduce((s,p)=>s+parseFloat(p.valor),0);
-    const clientes = [...new Set(data.map(p=>p.cliente_telefone))].length;
-    const ticket = data.length ? recebido/Math.max(data.length,1) : 0;
-    document.getElementById('r-receita').textContent='R$ '+recebido.toFixed(2).replace('.',',');
-    document.getElementById('r-pedidos').textContent=data.length;
-    document.getElementById('r-clientes').textContent=clientes;
-    document.getElementById('r-ticket').textContent='R$ '+ticket.toFixed(2).replace('.',',');
-    const contagem={};
-    const contagemValor={};
-    data.forEach(p=>p.itens.forEach(i=>{
-      contagem[i.sabor]=(contagem[i.sabor]||0)+i.quantidade;
-      contagemValor[i.sabor]=(contagemValor[i.sabor]||0)+(i.quantidade*parseFloat(i.preco_unit||0));
-    }));
-    const max=Math.max(...Object.values(contagem),1);
-    const cores={'Nutella':'#F2A7C3','Red Velvet':'#D4759C','Oreo':'#4A2410'};
-    const totalCookiesVendidos = Object.values(contagem).reduce((a,b)=>a+b,0);
-    document.getElementById('sabores-total').textContent = totalCookiesVendidos ? '('+totalCookiesVendidos+' cookies)' : '';
-    document.getElementById('sabores-bars').innerHTML=Object.entries(contagem).sort((a,b)=>b[1]-a[1]).map(([s,q])=>
-      `<div class="bar-row"><span class="bar-label">${s}</span><div class="bar-track"><div class="bar-fill" style="width:${Math.round(q/max*100)}%;background:${cores[s]||'#F2A7C3'};"></div></div><span class="bar-val">${q}</span></div>`).join('')||'<p style="color:var(--muted);font-size:0.85rem;">Sem dados.</p>';
-    const sul=data.filter(p=>p.tipo_entrega==='sul').length, outro=data.filter(p=>p.tipo_entrega==='outro').length;
-    document.getElementById('entregas-resumo').innerHTML=`
-      <div class="bar-row"><span class="bar-label">🏝️ Sul Ilha</span><div class="bar-track"><div class="bar-fill" style="width:${data.length?Math.round(sul/data.length*100):0}%;background:var(--tiffany);"></div></div><span class="bar-val">${sul}</span></div>
-      <div class="bar-row"><span class="bar-label">📍 Outro</span><div class="bar-track"><div class="bar-fill" style="width:${data.length?Math.round(outro/data.length*100):0}%;background:var(--pink);"></div></div><span class="bar-val">${outro}</span></div>`;
-    const porCliente={};
-    data.forEach(p=>{const k=p.cliente_telefone;if(!porCliente[k])porCliente[k]={nome:p.cliente_nome,tel:p.cliente_telefone,pedidos:0,cookies:0,total:0};porCliente[k].pedidos++;porCliente[k].cookies+=p.itens.reduce((a,i)=>a+i.quantidade,0);porCliente[k].total+=parseFloat(p.total);});
+function pedidosDoRelatorio() {
+  const { ini, fim } = getRangeJS('rel');
+  return relCache.pedidos.filter(p =>
+    (!ini || p._dt >= ini) && (!fim || p._dt <= fim) &&
+    (!relCliente || p._chave === relCliente.chave));
+}
 
-    // Calcula média semanal de cookies para cada cliente com base no histórico completo
-    Object.values(porCliente).forEach(c => {
-      c.mediaSemanal = calcularMediaSemanalCliente(c.tel);
-    });
+function renderRelatorio() {
+  const data = pedidosDoRelatorio(); // ordem cronológica
+  const cores = CORES_SABOR;
 
-    document.getElementById('clientes-tbody').innerHTML=Object.values(porCliente).sort((a,b)=>b.total-a.total).map(c=>
-      `<tr><td>${c.nome}</td><td style="color:var(--muted)">${c.tel}</td><td>${c.pedidos}</td><td>${c.cookies}</td><td>${c.mediaSemanal.toFixed(1)}/sem</td><td style="font-weight:500">R$ ${c.total.toFixed(2).replace('.',',')}</td></tr>`).join('')||'<tr><td colspan="6" style="color:var(--muted);text-align:center;padding:1rem;">Sem dados no período.</td></tr>';
+  // ── Métricas do topo ──
+  const vendido = data.reduce((s,p)=>s+p._tot,0);
+  const recebido = data.reduce((s,p)=>s+p._pago,0);
+  const aberto = data.reduce((s,p)=>s+Math.max(p._tot-p._pago,0),0);
+  const excedentes = data.filter(p => p._pago > p._tot + 0.01);
+  const excesso = excedentes.reduce((s,p)=>s+(p._pago-p._tot),0);
+  const clientes = new Set(data.map(p=>p._chave)).size;
+  const ticket = data.length ? vendido/data.length : 0;
+  document.getElementById('r-vendido').textContent = fmtBRL(vendido);
+  document.getElementById('r-receita').textContent = fmtBRL(recebido);
+  document.getElementById('r-aberto').textContent = fmtBRL(aberto);
+  document.getElementById('r-pedidos').textContent = data.length;
+  document.getElementById('r-clientes').textContent = clientes;
+  document.getElementById('r-ticket').textContent = fmtBRL(ticket);
+  const aviso = document.getElementById('r-aviso');
+  if (excedentes.length) {
+    aviso.style.display = 'block';
+    aviso.textContent = `⚠️ ${excedentes.length} pedido(s) com pagamento acima do total (+${fmtBRL(excesso)}). "Recebido" inclui esse valor a mais.`;
+  } else { aviso.style.display = 'none'; }
 
-    // ── GRÁFICO POR DIA DA SEMANA ──────────────
-    renderDowChart(data, cores);
+  // ── Sabores ──
+  const contagem = {};
+  data.forEach(p => (p.itens||[]).forEach(i => { contagem[i.sabor] = (contagem[i.sabor]||0) + (i.quantidade||0); }));
+  const max = Math.max(...Object.values(contagem), 1);
+  const totalCookies = Object.values(contagem).reduce((a,b)=>a+b,0);
+  document.getElementById('sabores-total').textContent = totalCookies ? '('+totalCookies+' cookies)' : '';
+  document.getElementById('sabores-bars').innerHTML = Object.entries(contagem).sort((a,b)=>b[1]-a[1]).map(([s,q],idx) =>
+    `<div class="bar-row"><span class="bar-label">${escHtml(s)}</span><div class="bar-track"><div class="bar-fill" style="width:${Math.round(q/max*100)}%;background:${cores[s]||CORES_FALLBACK[idx%5]};"></div></div><span class="bar-val">${q}</span></div>`).join('')
+    || '<p style="color:var(--muted);font-size:0.85rem;">Sem dados no período.</p>';
 
-    // ── PREVISÃO DE ESTOQUE ──────────────────
-    renderPrevisaoEstoque(data);
+  // ── Entregas ──
+  const sul = data.filter(p=>p.tipo_entrega==='sul').length;
+  const outro = data.length - sul;
+  document.getElementById('entregas-resumo').innerHTML = `
+    <div class="bar-row"><span class="bar-label">🏝️ Sul Ilha</span><div class="bar-track"><div class="bar-fill" style="width:${data.length?Math.round(sul/data.length*100):0}%;background:var(--tiffany);"></div></div><span class="bar-val">${sul}</span></div>
+    <div class="bar-row"><span class="bar-label">📍 Outro</span><div class="bar-track"><div class="bar-fill" style="width:${data.length?Math.round(outro/data.length*100):0}%;background:var(--pink);"></div></div><span class="bar-val">${outro}</span></div>`;
 
-  } catch(e) { showToast('Erro ao carregar relatórios.'); }
+  // ── Tabela por cliente (agrupada por nome) ──
+  const cadPorChave = {};
+  todosClientes.forEach(c => { cadPorChave[chaveCliente(c.nome)] = c; });
+  const porCliente = {};
+  data.forEach(p => {
+    const k = p._chave;
+    if (!porCliente[k]) porCliente[k] = { chave:k, pedidos:0, cookies:0, total:0, aberto:0 };
+    const c = porCliente[k];
+    c.nome = p.cliente_nome; c.telPedido = p.cliente_telefone; // o último pedido prevalece
+    c.pedidos++; c.cookies += p._cookies; c.total += p._tot; c.aberto += Math.max(p._tot-p._pago,0);
+  });
+  const linhas = Object.values(porCliente).sort((a,b)=>b.total-a.total);
+  document.getElementById('clientes-tbody').innerHTML = linhas.map(c => {
+    const cad = cadPorChave[c.chave];
+    const tel = limparTel(cad && cad.telefone ? cad.telefone : c.telPedido);
+    return `<tr style="cursor:pointer;" data-k="${encodeURIComponent(c.chave)}" onclick="relCliqueLinha(this)"><td>${escHtml(cad?cad.nome:c.nome)}</td><td style="color:var(--muted)">${escHtml(tel)}</td><td>${c.pedidos}</td><td>${c.cookies}</td><td>${mediaSemanalChave(c.chave).toFixed(1)}/sem</td><td style="font-weight:500">${fmtBRL(c.total)}</td><td style="color:${c.aberto>0.01?'var(--red)':'var(--muted)'}">${c.aberto>0.01?fmtBRL(c.aberto):'—'}</td></tr>`;
+  }).join('') || '<tr><td colspan="7" style="color:var(--muted);text-align:center;padding:1rem;">Sem dados no período.</td></tr>';
+
+  // ── Cliente filtrado: mostra o detalhe e esconde a tabela geral ──
+  document.getElementById('rel-card-clientes').style.display = relCliente ? 'none' : '';
+  if (relCliente) renderClienteRelatorio(data); else document.getElementById('rel-cliente-detalhe').style.display = 'none';
+
+  renderDowChart(data, cores);
+  renderPrevisaoEstoque(relCache.pedidos); // previsão ignora período e cliente
 }
 
 function renderDowChart(pedidos, cores) {
-  const dias = ['Domingo','Segunda','Terça','Quarta','Quinta','Sexta','Sábado'];
-  const sabores = [...new Set(pedidos.flatMap(p => p.itens.map(i => i.sabor)))].sort();
   const coresSabor = cores || {};
-
-  // Contagem por dia e sabor
-  const porDia = Array.from({length:7}, () => ({}));
-  pedidos.forEach(p => {
-    const dow = new Date(p.criado_em).getDay();
-    p.itens.forEach(i => {
-      porDia[dow][i.sabor] = (porDia[dow][i.sabor]||0) + i.quantidade;
-    });
-  });
-
-  // Total por dia
-  const totaisDia = porDia.map(d => Object.values(d).reduce((s,v)=>s+v,0));
-  const maxTotal = Math.max(...totaisDia, 1);
-
-  // Legenda de sabores
-  const coresFallback = ['#F2A7C3','#D4759C','#4A2410','#5BC8C0','#E94560'];
+  const sabores = [...new Set(pedidos.flatMap(p => (p.itens||[]).map(i => i.sabor)))].sort();
   document.getElementById('dow-legenda').innerHTML = sabores.map((s,i) =>
-    `<span style="display:flex;align-items:center;gap:4px;font-size:0.72rem;color:var(--muted);">
-      <span style="width:10px;height:10px;border-radius:50%;background:${coresSabor[s]||coresFallback[i%5]};display:inline-block;"></span>${s}
-    </span>`).join('');
+    `<span style="display:flex;align-items:center;gap:4px;font-size:0.72rem;color:var(--muted);"><span style="width:10px;height:10px;border-radius:50%;background:${coresSabor[s]||CORES_FALLBACK[i%5]};display:inline-block;"></span>${escHtml(s)}</span>`).join('');
 
-  // Quantas semanas no período para calcular média
   if (!pedidos.length) {
     document.getElementById('dow-chart').innerHTML = '<p style="color:var(--muted);font-size:0.85rem;text-align:center;padding:1rem;">Sem dados no período.</p>';
     return;
   }
-  const datas = pedidos.map(p => new Date(p.criado_em));
-  const minData = new Date(Math.min(...datas));
-  const maxData = new Date(Math.max(...datas));
-  const diasPeriodo = Math.max(1, Math.round((maxData - minData) / (24*60*60*1000))) + 1;
-  const semanas = Math.max(1, diasPeriodo / 7);
 
-  document.getElementById('dow-chart').innerHTML = dias.map((dia, idx) => {
+  // Contagem por dia da semana e sabor
+  const porDia = Array.from({length:7}, () => ({}));
+  pedidos.forEach(p => {
+    const dow = dowBR(p._dt);
+    (p.itens||[]).forEach(i => { porDia[dow][i.sabor] = (porDia[dow][i.sabor]||0) + (i.quantidade||0); });
+  });
+  const totaisDia = porDia.map(d => Object.values(d).reduce((s,v)=>s+v,0));
+  const maxTotal = Math.max(...totaisDia, 1);
+
+  // Período real: do início escolhido (ou do 1º pedido) até hoje/fim escolhido
+  const { ini, fim } = getRangeJS('rel');
+  const hojeStr = dataBR(new Date());
+  const iniStr = ini ? dataBR(ini) : dataBR(pedidos[0]._dt);
+  let fimStr = fim ? dataBR(fim) : hojeStr;
+  if (fimStr > hojeStr) fimStr = hojeStr;
+  const oc = iniStr <= fimStr ? contarOcorrenciasDow(iniStr, fimStr) : Array(7).fill(0);
+
+  document.getElementById('dow-chart').innerHTML = DIAS_SEMANA.map((dia, idx) => {
     const total = totaisDia[idx];
-    const media = (total / semanas).toFixed(1);
+    const media = oc[idx] ? (total/oc[idx]).toFixed(1) : '0.0';
     if (!total) return `
       <div style="display:flex;align-items:center;gap:10px;">
         <span style="width:70px;font-size:0.78rem;color:var(--muted);flex-shrink:0;">${dia}</span>
         <div style="flex:1;height:22px;background:var(--border);border-radius:6px;"></div>
-        <span style="font-size:0.75rem;color:var(--muted);min-width:80px;text-align:right;">0 (média: 0)</span>
+        <span style="font-size:0.75rem;color:var(--muted);min-width:110px;text-align:right;">0 un (média: 0)</span>
       </div>`;
-
-    // Barra empilhada por sabor
     let offsetPct = 0;
     const segmentos = sabores.map((s,i) => {
       const qtd = porDia[idx][s]||0;
-      const pct = Math.round(qtd/maxTotal*100);
-      const seg = qtd > 0
-        ? `<div style="position:absolute;left:${offsetPct}%;width:${pct}%;height:100%;background:${coresSabor[s]||coresFallback[i%5]};border-radius:${offsetPct===0?'6px 0 0 6px':'0'};" title="${s}: ${qtd}"></div>`
-        : '';
+      if (!qtd) return '';
+      const pct = qtd/maxTotal*100;
+      const seg = `<div style="position:absolute;left:${offsetPct.toFixed(2)}%;width:${pct.toFixed(2)}%;height:100%;background:${coresSabor[s]||CORES_FALLBACK[i%5]};" title="${escHtml(s)}: ${qtd}"></div>`;
       offsetPct += pct;
       return seg;
     }).join('');
-
     return `
       <div style="display:flex;align-items:center;gap:10px;">
         <span style="width:70px;font-size:0.78rem;color:var(--text);flex-shrink:0;font-weight:${total===Math.max(...totaisDia)?'500':'400'};">${dia}</span>
-        <div style="flex:1;height:22px;background:var(--border);border-radius:6px;position:relative;overflow:hidden;">
-          ${segmentos}
-        </div>
-        <span style="font-size:0.78rem;color:var(--muted);min-width:110px;text-align:right;">${total} un <span style="font-size:0.7rem;">(média: ${media}/sem)</span></span>
+        <div style="flex:1;height:22px;background:var(--border);border-radius:6px;position:relative;overflow:hidden;">${segmentos}</div>
+        <span style="font-size:0.78rem;color:var(--muted);min-width:110px;text-align:right;">${total} un <span style="font-size:0.7rem;">(média: ${media})</span></span>
       </div>`;
   }).join('');
 }
 
-async function renderPrevisaoEstoque(pedidos) {
+// Previsão: sempre com as últimas 8 semanas fechadas (até ontem), de todos os clientes
+async function renderPrevisaoEstoque(todosPedidos) {
   const el = document.getElementById('previsao-estoque-lista');
-  if (!pedidos.length) { el.innerHTML='<p style="color:var(--muted);font-size:0.85rem;">Sem dados no período para calcular.</p>'; return; }
+  const hojeStr = dataBR(new Date());
+  let iniStr = somaDiasStr(hojeStr, -56);
+  const fimStr = somaDiasStr(hojeStr, -1);
+  const base = todosPedidos.filter(p => { const d = dataBR(p._dt); return d >= iniStr && d <= fimStr; });
+  if (!base.length) { el.innerHTML='<p style="color:var(--muted);font-size:0.85rem;">Sem vendas nas últimas 8 semanas para calcular.</p>'; return; }
+  const primeiro = dataBR(base[0]._dt);
+  if (primeiro > iniStr) iniStr = primeiro; // histórico mais curto que 8 semanas
+  const ocorrenciasDow = contarOcorrenciasDow(iniStr, fimStr);
 
-  // Calcula média por dia da semana e por sabor
-  // mediaDow[sabor][0..6] = média de cookies vendidos naquele dia da semana
-  const contagemDow = {}; // [sabor][dow] = total no período
-  const ocorrenciasDow = Array(7).fill(0); // quantas vezes cada dia da semana aparece no período
-
-  // Descobre quais dias da semana existem no período
-  const datas = pedidos.map(p => new Date(p.criado_em));
-  const minData = new Date(Math.min(...datas));
-  const maxData = new Date(Math.max(...datas));
-
-  // Conta quantas vezes cada dia da semana aparece no período
-  const cur = new Date(minData);
-  cur.setHours(0,0,0,0);
-  const fim = new Date(maxData);
-  fim.setHours(23,59,59,999);
-  while (cur <= fim) {
-    ocorrenciasDow[cur.getDay()]++;
-    cur.setDate(cur.getDate()+1);
-  }
-
-  // Soma cookies por sabor e por dia da semana
-  pedidos.forEach(p => {
-    const dow = new Date(p.criado_em).getDay();
-    p.itens.forEach(i => {
+  const contagemDow = {}; // [sabor][dow] = total na janela
+  base.forEach(p => {
+    const dow = dowBR(p._dt);
+    (p.itens||[]).forEach(i => {
       if (!contagemDow[i.sabor]) contagemDow[i.sabor] = Array(7).fill(0);
-      contagemDow[i.sabor][dow] += i.quantidade;
+      contagemDow[i.sabor][dow] += (i.quantidade||0);
     });
   });
-
-  // Média por dia da semana: total / quantas vezes aquele dia ocorreu no período
   const mediaDow = {};
   Object.keys(contagemDow).forEach(sabor => {
-    mediaDow[sabor] = contagemDow[sabor].map((total, dow) =>
-      ocorrenciasDow[dow] > 0 ? total / ocorrenciasDow[dow] : 0
-    );
+    mediaDow[sabor] = contagemDow[sabor].map((total, dow) => ocorrenciasDow[dow] > 0 ? total / ocorrenciasDow[dow] : 0);
   });
 
-  // Estoque atual
   let estoqueAtual = {};
   try {
     const est = await supaFetch('estoque?estabelecimento_id=eq.'+estabelecimentoId+'&select=*');
     est.forEach(e => estoqueAtual[e.produto_nome] = e.quantidade);
   } catch(e) {}
 
-  // Hoje em Brasília
-  const agora = new Date();
-  const brt = new Date(agora.toLocaleString('en-US',{timeZone:'America/Sao_Paulo'}));
-  const diasSemana = ['Domingo','Segunda','Terça','Quarta','Quinta','Sexta','Sábado'];
-
   const sabores = Object.keys(mediaDow).sort();
-  if (!sabores.length) { el.innerHTML='<p style="color:var(--muted);font-size:0.85rem;">Sem vendas no período.</p>'; return; }
-
+  const hojeDow = new Date(hojeStr+'T12:00:00Z').getUTCDay();
   el.innerHTML = sabores.map(s => {
     const qtdEstoque = estoqueAtual[s] ?? null;
     const mediasSabor = mediaDow[s];
     const mediaDiaria = mediasSabor.reduce((a,b)=>a+b,0) / 7;
-
     if (qtdEstoque === null) {
       return `<div style="display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid var(--border);gap:8px;flex-wrap:wrap;">
-        <div><div style="font-weight:500;">${s}</div><div style="font-size:0.75rem;color:var(--muted);">Média diária: ${mediaDiaria.toFixed(1)} un/dia</div></div>
+        <div><div style="font-weight:500;">${escHtml(s)}</div><div style="font-size:0.75rem;color:var(--muted);">Média diária: ${mediaDiaria.toFixed(1)} un/dia</div></div>
         <span style="color:var(--muted);font-size:0.78rem;">Estoque não cadastrado</span>
       </div>`;
     }
-
-    // Simula dia a dia: começa de amanhã, subtrai a demanda projetada de cada dia
-    let saldoSimulado = qtdEstoque;
-    let diasAteZerar = null;
-    let detalheDias = [];
-
+    // Simula dia a dia a partir de amanhã
+    let saldo = qtdEstoque, diasAteZerar = null; const detalhe = [];
     for (let d = 1; d <= 30; d++) {
-      const proxData = new Date(brt);
-      proxData.setDate(brt.getDate() + d);
-      const dow = proxData.getDay();
-      const demandaDia = mediasSabor[dow];
-      saldoSimulado -= demandaDia;
-      detalheDias.push({ dia: diasSemana[dow], demanda: demandaDia, saldo: saldoSimulado });
-      if (saldoSimulado <= 0 && diasAteZerar === null) {
-        diasAteZerar = d;
-      }
+      const dow = (hojeDow + d) % 7;
+      saldo -= mediasSabor[dow];
+      detalhe.push({ dia: DIAS_SEMANA[dow], demanda: mediasSabor[dow] });
+      if (saldo <= 0 && diasAteZerar === null) diasAteZerar = d;
     }
-
-    // Monta os próximos 7 dias para mostrar demanda projetada
-    const proximosDias = detalheDias.slice(0,7).map(d =>
-      `<span style="font-size:0.68rem;color:var(--muted);">${d.dia.slice(0,3)}: ${d.demanda.toFixed(0)}</span>`
-    ).join(' · ');
-
-    let statusHtml, cor;
-    if (mediaDiaria === 0) {
-      statusHtml = `<span style="color:var(--muted);font-size:0.78rem;">Sem vendas no período</span>`;
-      cor = 'var(--border)';
-    } else if (diasAteZerar === null) {
-      statusHtml = `<span style="color:var(--green);font-weight:500;">✅ Dura mais de 30 dias</span>`;
-      cor = 'var(--green)';
-    } else if (diasAteZerar <= 1) {
-      statusHtml = `<span style="color:var(--red);font-weight:500;">⛔ Acaba hoje!</span>`;
-      cor = 'var(--red)';
-    } else if (diasAteZerar <= 3) {
-      statusHtml = `<span style="color:var(--red);font-weight:500;">🔴 Acaba em aprox. ${diasAteZerar} dias (${diasSemana[(brt.getDay()+diasAteZerar)%7]})</span>`;
-      cor = 'var(--red)';
-    } else if (diasAteZerar <= 7) {
-      statusHtml = `<span style="color:#B08000;font-weight:500;">🟡 Acaba em aprox. ${diasAteZerar} dias (${diasSemana[(brt.getDay()+diasAteZerar)%7]})</span>`;
-      cor = '#B08000';
-    } else {
-      statusHtml = `<span style="color:var(--green);font-weight:500;">✅ Dura aprox. ${diasAteZerar} dias (${diasSemana[(brt.getDay()+diasAteZerar)%7]})</span>`;
-      cor = 'var(--green)';
-    }
-
+    const proximosDias = detalhe.slice(0,7).map(d => `<span style="font-size:0.68rem;color:var(--muted);">${d.dia.slice(0,3)}: ${d.demanda.toFixed(0)}</span>`).join(' · ');
+    const diaZera = diasAteZerar ? DIAS_SEMANA[(hojeDow + diasAteZerar) % 7] : '';
+    let statusHtml;
+    if (qtdEstoque <= 0) statusHtml = `<span style="color:var(--red);font-weight:500;">⛔ Estoque zerado</span>`;
+    else if (mediaDiaria === 0) statusHtml = `<span style="color:var(--muted);font-size:0.78rem;">Sem vendas nas últimas 8 semanas</span>`;
+    else if (diasAteZerar === null) statusHtml = `<span style="color:var(--green);font-weight:500;">✅ Dura mais de 30 dias</span>`;
+    else if (diasAteZerar <= 1) statusHtml = `<span style="color:var(--red);font-weight:500;">⛔ Acaba amanhã (${diaZera})</span>`;
+    else if (diasAteZerar <= 3) statusHtml = `<span style="color:var(--red);font-weight:500;">🔴 Acaba em aprox. ${diasAteZerar} dias (${diaZera})</span>`;
+    else if (diasAteZerar <= 7) statusHtml = `<span style="color:#B08000;font-weight:500;">🟡 Acaba em aprox. ${diasAteZerar} dias (${diaZera})</span>`;
+    else statusHtml = `<span style="color:var(--green);font-weight:500;">✅ Dura aprox. ${diasAteZerar} dias (${diaZera})</span>`;
     return `<div style="padding:10px 0;border-bottom:1px solid var(--border);">
       <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;flex-wrap:wrap;">
         <div>
-          <div style="font-weight:500;">${s}</div>
-          <div style="font-size:0.75rem;color:var(--muted);margin-top:2px;">
-            Estoque: ${qtdEstoque} un · Média geral: ${mediaDiaria.toFixed(1)} un/dia
-          </div>
+          <div style="font-weight:500;">${escHtml(s)}</div>
+          <div style="font-size:0.75rem;color:var(--muted);margin-top:2px;">Estoque: ${qtdEstoque} un · Média geral: ${mediaDiaria.toFixed(1)} un/dia</div>
           <div style="margin-top:4px;">${proximosDias}</div>
         </div>
         <div style="text-align:right;">${statusHtml}</div>
@@ -2661,81 +2732,132 @@ function cookiesUltimos7Dias(telefone) {
 }
 
 // ── FILTRO POR CLIENTE NO RELATÓRIO ────────
+function montarSugestoesRelatorio() {
+  const mapa = new Map();
+  todosClientes.forEach(c => { const k = chaveCliente(c.nome); mapa.set(k, { chave:k, nome:c.nome, tel:limparTel(c.telefone) }); });
+  (relCache.pedidos||[]).forEach(p => { if (!mapa.has(p._chave)) mapa.set(p._chave, { chave:p._chave, nome:p.cliente_nome, tel:limparTel(p.cliente_telefone) }); });
+  return [...mapa.values()];
+}
+
 function buscarClienteRelatorio(val) {
   const list = document.getElementById('rel-autocomplete-list');
-  if (val.length < 2) { list.classList.remove('show'); return; }
-  const filtrados = todosClientes.filter(c => c.nome.toLowerCase().includes(val.toLowerCase())).slice(0,6);
-  if (!filtrados.length) { list.classList.remove('show'); return; }
-  list.innerHTML = filtrados.map(c =>
-    `<div class="autocomplete-item" onclick="selecionarClienteRelatorio('${c.telefone}','${c.nome.replace(/'/g,"\\'")}')">
-      <div class="ac-name">${c.nome}</div>
-      <div class="ac-tel">${c.telefone}</div>
-    </div>`).join('');
+  if (!val.trim() && relCliente) { limparFiltroClienteRelatorio(); return; }
+  if (val.trim().length < 2) { list.classList.remove('show'); return; }
+  const q = chaveCliente(val);
+  relSugestoes = montarSugestoesRelatorio().filter(c => c.chave.includes(q)).sort((a,b)=>a.chave.localeCompare(b.chave)).slice(0,8);
+  if (!relSugestoes.length) { list.classList.remove('show'); return; }
+  list.innerHTML = relSugestoes.map((c,i) =>
+    `<div class="autocomplete-item" onclick="selecionarClienteRelatorio(${i})"><div class="ac-name">${escHtml(c.nome)}</div><div class="ac-tel">${escHtml(c.tel)}</div></div>`).join('');
   list.classList.add('show');
 }
 
-async function selecionarClienteRelatorio(tel, nome) {
-  document.getElementById('rel-busca-cliente').value = nome;
+function selecionarClienteRelatorio(i) {
+  const c = relSugestoes[i];
+  if (!c) return;
+  relCliente = { chave:c.chave, nome:c.nome };
+  document.getElementById('rel-busca-cliente').value = c.nome;
   document.getElementById('rel-autocomplete-list').classList.remove('show');
-  document.getElementById('rel-geral-content').style.display = 'none';
+  carregarRelatorios();
+}
 
-  todosPedidosCache = await supaFetch('pedidos?estabelecimento_id=eq.'+estabelecimentoId+'&order=criado_em.asc');
-  const pedidosCliente = todosPedidosCache.filter(p => p.cliente_telefone === tel);
-  const totalCookies = pedidosCliente.reduce((s,p) => s + p.itens.reduce((a,i)=>a+i.quantidade,0), 0);
-  const totalGasto = pedidosCliente.reduce((s,p) => s + parseFloat(p.total), 0);
-  const mediaSemanal = calcularMediaSemanalCliente(tel);
-  const ultimos7 = cookiesUltimos7Dias(tel);
-  const diff = ultimos7 - mediaSemanal;
-  const tendencia = diff > 0.5 ? '📈 Acima da média' : diff < -0.5 ? '📉 Abaixo da média' : '➡️ Na média';
-  const corTendencia = diff > 0.5 ? 'var(--green)' : diff < -0.5 ? 'var(--red)' : 'var(--muted)';
-
-  // Agrupa por semana para o histórico visual (últimas 8 semanas)
-  const semanas = [];
-  for (let i = 7; i >= 0; i--) {
-    const fimSemana = new Date(); fimSemana.setDate(fimSemana.getDate() - (i*7));
-    const inicioSemana = new Date(fimSemana); inicioSemana.setDate(inicioSemana.getDate()-7);
-    const cookiesSemana = pedidosCliente.filter(p => { const d=new Date(p.criado_em); return d>=inicioSemana && d<fimSemana; })
-      .reduce((s,p) => s + p.itens.reduce((a,it)=>a+it.quantidade,0), 0);
-    semanas.push({ label: i===0?'Esta semana':`${i} sem. atrás`, valor: cookiesSemana });
-  }
-  const maxSemana = Math.max(...semanas.map(s=>s.valor), 1);
-
-  document.getElementById('rel-cliente-detalhe').style.display = 'block';
-  document.getElementById('rel-cliente-detalhe').innerHTML = `
-    <div class="cliente-detalhe-card">
-      <div class="cliente-detalhe-header">
-        <div class="cliente-detalhe-nome">${nome}</div>
-        <button class="btn-limpar-filtro" onclick="limparFiltroClienteRelatorio()">✕ Limpar filtro</button>
-      </div>
-      <div class="cliente-detalhe-metrics">
-        <div class="cliente-mini-metric"><div class="cliente-mini-val">${pedidosCliente.length}</div><div class="cliente-mini-lbl">Pedidos totais</div></div>
-        <div class="cliente-mini-metric"><div class="cliente-mini-val">${totalCookies}</div><div class="cliente-mini-lbl">Cookies totais</div></div>
-        <div class="cliente-mini-metric"><div class="cliente-mini-val">${mediaSemanal.toFixed(1)}</div><div class="cliente-mini-lbl">Média/semana</div></div>
-        <div class="cliente-mini-metric"><div class="cliente-mini-val">R$ ${totalGasto.toFixed(2).replace('.',',')}</div><div class="cliente-mini-lbl">Total gasto</div></div>
-      </div>
-      <div style="margin-bottom:1rem;padding:0.75rem 1rem;background:var(--pink-pale);border-radius:10px;">
-        <strong style="color:${corTendencia};">${tendencia}</strong>
-        <span style="font-size:0.82rem;color:var(--muted);"> — ${ultimos7} cookies nos últimos 7 dias (média esperada: ${mediaSemanal.toFixed(1)})</span>
-      </div>
-      <div class="report-card-title" style="margin-top:1rem;">Histórico das últimas 8 semanas</div>
-      ${semanas.map(s => `<div class="historico-semanal-row"><span class="historico-semana-label">${s.label}</span><div class="historico-bar-track"><div class="historico-bar-fill" style="width:${Math.round(s.valor/maxSemana*100)}%;"></div></div><span class="historico-bar-val">${s.valor}</span></div>`).join('')}
-    </div>`;
+function relCliqueLinha(tr) {
+  const chave = decodeURIComponent(tr.dataset.k);
+  const c = montarSugestoesRelatorio().find(x => x.chave === chave);
+  relCliente = { chave, nome: c ? c.nome : chave };
+  document.getElementById('rel-busca-cliente').value = relCliente.nome;
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+  carregarRelatorios();
 }
 
 function limparFiltroClienteRelatorio() {
+  relCliente = null;
   document.getElementById('rel-busca-cliente').value = '';
-  document.getElementById('rel-cliente-detalhe').style.display = 'none';
-  document.getElementById('rel-geral-content').style.display = 'block';
+  document.getElementById('rel-autocomplete-list').classList.remove('show');
+  carregarRelatorios();
+}
+
+// Detalhe do cliente filtrado (histórico geral + pedidos do período escolhido)
+function renderClienteRelatorio(dataPeriodo) {
+  const chave = relCliente.chave;
+  const todos = relCache.pedidos.filter(p => p._chave === chave); // histórico completo, em ordem cronológica
+  const cad = todosClientes.find(c => chaveCliente(c.nome) === chave);
+  const ultimo = todos[todos.length-1];
+  const nome = cad ? cad.nome : (ultimo ? ultimo.cliente_nome : relCliente.nome);
+  const tel = limparTel(cad && cad.telefone ? cad.telefone : (ultimo ? ultimo.cliente_telefone : ''));
+  const totalCookies = todos.reduce((s,p)=>s+p._cookies,0);
+  const media = mediaSemanalChave(chave);
+  const agora = Date.now();
+  const ultimos7 = todos.filter(p => p._dt >= agora-7*864e5).reduce((s,p)=>s+p._cookies,0);
+  const diff = ultimos7 - media;
+  const tendencia = diff > 0.5 ? '📈 Acima da média' : diff < -0.5 ? '📉 Abaixo da média' : '➡️ Na média';
+  const corTend = diff > 0.5 ? 'var(--green)' : diff < -0.5 ? 'var(--red)' : 'var(--muted)';
+  const desde = todos.length ? todos[0]._dt.toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo'}) : '—';
+
+  // Últimas 8 semanas (janelas de 7 dias, terminando agora)
+  const semanas = [];
+  for (let i = 7; i >= 0; i--) {
+    const fimJ = agora - i*7*864e5, iniJ = fimJ - 7*864e5;
+    const v = todos.filter(p => p._dt >= iniJ && p._dt < fimJ).reduce((s,p)=>s+p._cookies,0);
+    semanas.push({ label: i===0 ? 'Últimos 7 dias' : `${i} sem. atrás`, valor: v });
+  }
+  const maxSemana = Math.max(...semanas.map(s=>s.valor), 1);
+
+  const fmtData = d => d.toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit',year:'2-digit',timeZone:'America/Sao_Paulo'});
+  const linhasPed = [...dataPeriodo].reverse().map(p => {
+    const saldo = p._tot - p._pago;
+    const saldoTxt = saldo > 0.01 ? `<span style="color:var(--red);">${fmtBRL(saldo)}</span>` : saldo < -0.01 ? `<span style="color:var(--muted);">+${fmtBRL(-saldo)} a mais</span>` : '—';
+    const itens = (p.itens||[]).map(i => `${i.quantidade}× ${escHtml(i.sabor)}`).join(', ');
+    return `<tr><td>${fmtData(p._dt)}</td><td style="font-size:0.8rem;">${itens}</td><td>${fmtBRL(p._tot)}</td><td>${fmtBRL(p._pago)}</td><td>${saldoTxt}</td></tr>`;
+  }).join('') || '<tr><td colspan="5" style="color:var(--muted);text-align:center;padding:1rem;">Nenhum pedido deste cliente no período.</td></tr>';
+
+  const box = document.getElementById('rel-cliente-detalhe');
+  box.style.display = 'block';
+  box.innerHTML = `
+    <div class="cliente-detalhe-card">
+      <div class="cliente-detalhe-header">
+        <div>
+          <div class="cliente-detalhe-nome">${escHtml(nome)}</div>
+          <div style="font-size:0.78rem;color:var(--muted);">${escHtml(tel)}</div>
+        </div>
+        <button class="btn-limpar-filtro" onclick="limparFiltroClienteRelatorio()">✕ Limpar filtro</button>
+      </div>
+      <div style="font-size:0.72rem;color:var(--muted);margin:0.25rem 0 0.5rem;">Os números do topo e os gráficos abaixo mostram só este cliente no período escolhido. Histórico geral:</div>
+      <div class="cliente-detalhe-metrics">
+        <div class="cliente-mini-metric"><div class="cliente-mini-val">${todos.length}</div><div class="cliente-mini-lbl">Pedidos (total)</div></div>
+        <div class="cliente-mini-metric"><div class="cliente-mini-val">${totalCookies}</div><div class="cliente-mini-lbl">Cookies (total)</div></div>
+        <div class="cliente-mini-metric"><div class="cliente-mini-val">${media.toFixed(1)}</div><div class="cliente-mini-lbl">Média/semana</div></div>
+        <div class="cliente-mini-metric"><div class="cliente-mini-val" style="font-size:1rem;">${desde}</div><div class="cliente-mini-lbl">Cliente desde</div></div>
+      </div>
+      <div style="margin-bottom:1rem;padding:0.75rem 1rem;background:var(--pink-pale);border-radius:10px;">
+        <strong style="color:${corTend};">${tendencia}</strong>
+        <span style="font-size:0.82rem;color:var(--muted);"> — ${ultimos7} cookies nos últimos 7 dias (média esperada: ${media.toFixed(1)})</span>
+      </div>
+      <div class="report-card-title" style="margin-top:1rem;">Histórico das últimas 8 semanas</div>
+      ${semanas.map(s => `<div class="historico-semanal-row"><span class="historico-semana-label">${s.label}</span><div class="historico-bar-track"><div class="historico-bar-fill" style="width:${Math.round(s.valor/maxSemana*100)}%;"></div></div><span class="historico-bar-val">${s.valor}</span></div>`).join('')}
+      <div class="report-card-title" style="margin-top:1.25rem;">Pedidos no período (${dataPeriodo.length})</div>
+      <div style="max-height:360px;overflow:auto;">
+        <table class="client-table">
+          <thead><tr><th>Data</th><th>Itens</th><th>Total</th><th>Pago</th><th>Saldo</th></tr></thead>
+          <tbody>${linhasPed}</tbody>
+        </table>
+      </div>
+    </div>`;
 }
 
 async function carregarFinanceiro() {
   try {
-    const range = getRangeQuery('fin');
+    // Busca tudo em páginas (o Supabase limita 1000 linhas por consulta) e filtra o período aqui
+    const [todosOsPedidos, clientesCadastrados, todosOsPags] = await Promise.all([
+      supaFetchAll('pedidos?estabelecimento_id=eq.'+estabelecimentoId+'&order=criado_em.asc,id.asc'),
+      supaFetchAll('clientes?estabelecimento_id=eq.'+estabelecimentoId+'&order=nome.asc,id.asc'),
+      supaFetchAll('pagamentos?estabelecimento_id=eq.'+estabelecimentoId+'&order=id.asc')
+    ]);
 
     // Métricas do período filtrado (previsto/recebido no período)
-    const dataPeriodo = await supaFetch('pedidos?estabelecimento_id=eq.'+estabelecimentoId+'&'+(range?range+'&':'')+'order=criado_em.desc');
-    const idsPeriodo = dataPeriodo.map(d=>d.id);
-    const pagsPeriodo = idsPeriodo.length ? await supaFetch('pagamentos?pedido_id=in.('+idsPeriodo.join(',')+')'): [];
+    const rangeFin = getRangeJS('fin');
+    const dataPeriodo = todosOsPedidos.filter(p => { const d = new Date(p.criado_em); return (!rangeFin.ini || d >= rangeFin.ini) && (!rangeFin.fim || d <= rangeFin.fim); });
+    const idsPeriodo = new Set(dataPeriodo.map(d=>d.id));
+    const pagsPeriodo = todosOsPags.filter(pg => idsPeriodo.has(pg.pedido_id));
 
     const previsto = dataPeriodo.reduce((s,p)=>s+parseFloat(p.total),0);
     const recebido = pagsPeriodo.reduce((s,p)=>s+parseFloat(p.valor),0);
@@ -2754,12 +2876,6 @@ async function carregarFinanceiro() {
 
     // Contas em aberto — busca TODOS os pedidos de todos os tempos, sem filtro de período
     // para não perder pedidos antigos que ainda estão em aberto
-    const [todosOsPedidos, clientesCadastrados] = await Promise.all([
-      supaFetch('pedidos?estabelecimento_id=eq.'+estabelecimentoId+'&order=criado_em.asc'),
-      supaFetch('clientes?estabelecimento_id=eq.'+estabelecimentoId+'&order=nome.asc')
-    ]);
-    const todosIds = todosOsPedidos.map(d=>d.id);
-    const todosOsPags = todosIds.length ? await supaFetch('pagamentos?pedido_id=in.('+todosIds.join(',')+')'): [];
 
     // Monta índice de clientes cadastrados pelo nome normalizado
     const cadastroPorNome = {};
@@ -3046,7 +3162,7 @@ let clientesCache=[];
 async function carregarClientes() {
   try {
     clientesCache = await supaFetch('clientes?estabelecimento_id=eq.'+estabelecimentoId+'&order=nome.asc');
-    todosPedidosCache = await supaFetch('pedidos?estabelecimento_id=eq.'+estabelecimentoId+'&order=criado_em.asc'); // sempre busca dados frescos
+    todosPedidosCache = await supaFetchAll('pedidos?estabelecimento_id=eq.'+estabelecimentoId+'&order=criado_em.asc,id.asc'); // sempre busca dados frescos
 
     // Calcula média semanal e últimos 7 dias para cada cliente
     clientesCache.forEach(c => {
@@ -3153,7 +3269,7 @@ async function abrirPerfilCliente(tel) {
   abrirModal('modal-perfil');
   document.getElementById('perfil-conteudo').innerHTML = '<div class="empty"><div class="spinner"></div></div>';
 
-  todosPedidosCache = await supaFetch('pedidos?estabelecimento_id=eq.'+estabelecimentoId+'&order=criado_em.asc');
+  todosPedidosCache = await supaFetchAll('pedidos?estabelecimento_id=eq.'+estabelecimentoId+'&order=criado_em.asc,id.asc');
   const cliente = clientesCache.find(c => c.telefone === tel) || todosPedidosCache.filter(p=>p.cliente_telefone===tel).map(p=>({nome:p.cliente_nome,telefone:p.cliente_telefone}))[0];
   if (!cliente) { document.getElementById('perfil-conteudo').innerHTML = '<p>Cliente não encontrado.</p>'; return; }
 
@@ -4833,8 +4949,8 @@ async function executarExportacao() {
 
     // ── ABA PEDIDOS ──
     if (document.getElementById('exp-pedidos').checked) {
-      const pedidos = await supaFetch('pedidos?estabelecimento_id=eq.'+estabelecimentoId+(range?'&'+range:'')+'&order=criado_em.desc');
-      const pags = await supaFetch('pagamentos?estabelecimento_id=eq.'+estabelecimentoId+'&select=*');
+      const pedidos = await supaFetchAll('pedidos?estabelecimento_id=eq.'+estabelecimentoId+(range?'&'+range:'')+'&order=criado_em.desc,id.desc');
+      const pags = await supaFetchAll('pagamentos?estabelecimento_id=eq.'+estabelecimentoId+'&select=*&order=id.asc');
       const rows = pedidos.map(p => {
         const pagsPed = pags.filter(pg => pg.pedido_id === p.id);
         const totalPago = pagsPed.reduce((s,pg)=>s+parseFloat(pg.valor),0);
@@ -4864,7 +4980,7 @@ async function executarExportacao() {
     // ── ABA CLIENTES ──
     if (document.getElementById('exp-clientes').checked) {
       const clientes = await supaFetch('clientes?estabelecimento_id=eq.'+estabelecimentoId+'&order=nome.asc');
-      const pedidosTodos = await supaFetch('pedidos?estabelecimento_id=eq.'+estabelecimentoId+'&select=cliente_telefone,total,itens');
+      const pedidosTodos = await supaFetchAll('pedidos?estabelecimento_id=eq.'+estabelecimentoId+'&select=cliente_telefone,total,itens&order=id.asc');
       const rows = clientes.map(c => {
         const pedsCli = pedidosTodos.filter(p => p.cliente_telefone === c.telefone);
         const totalGasto = pedsCli.reduce((s,p)=>s+parseFloat(p.total),0);
@@ -4886,8 +5002,8 @@ async function executarExportacao() {
 
     // ── ABA FINANCEIRO ──
     if (document.getElementById('exp-financeiro').checked) {
-      const pags = await supaFetch('pagamentos?estabelecimento_id=eq.'+estabelecimentoId+(range?'&'+range:'')+'&order=criado_em.desc');
-      const pedidosTodos = await supaFetch('pedidos?estabelecimento_id=eq.'+estabelecimentoId+'&select=id,cliente_nome,cliente_telefone,total');
+      const pags = await supaFetchAll('pagamentos?estabelecimento_id=eq.'+estabelecimentoId+(range?'&'+range:'')+'&order=criado_em.desc,id.desc');
+      const pedidosTodos = await supaFetchAll('pedidos?estabelecimento_id=eq.'+estabelecimentoId+'&select=id,cliente_nome,cliente_telefone,total&order=id.asc');
       const rows = pags.map(pg => {
         const ped = pedidosTodos.find(p=>p.id===pg.pedido_id);
         return {
@@ -4972,7 +5088,7 @@ function showPage(id,el) {
   document.querySelectorAll('.nav-item').forEach(n=>n.classList.remove('active'));
   document.getElementById('page-'+id).classList.add('active');
   el.classList.add('active');
-  if (id==='relatorios') carregarRelatorios();
+  if (id==='relatorios') carregarRelatorios(true);
   if (id==='financeiro') carregarFinanceiro();
   if (id==='cardapio') { const cb = document.getElementById('mostrar-inativos'); carregarCardapio(cb&&cb.checked); }
   if (id==='clientes') carregarClientes();
