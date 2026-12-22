@@ -219,6 +219,13 @@
   .extrato-pedido-itens { font-size:0.8rem; color:var(--muted); }
   .extrato-pedido-pag { font-size:0.75rem; color:var(--green); margin-top:3px; font-weight:500; }
   .extrato-pedido-resto { font-size:0.78rem; color:var(--red); font-weight:600; margin-top:3px; }
+  .extrato-modo { display:flex; gap:4px; background:#F1EFEE; padding:4px; border-radius:10px; margin-bottom:1rem; }
+  .extrato-modo-btn { flex:1; padding:8px 6px; border:none; background:transparent; border-radius:7px; font-family:'Inter',sans-serif; font-size:0.82rem; font-weight:500; color:var(--muted); cursor:pointer; }
+  .extrato-modo-btn.active { background:white; color:var(--brown); box-shadow:0 1px 3px rgba(0,0,0,0.1); }
+  .extrato-consol-row { display:flex; align-items:baseline; gap:8px; padding:7px 0; border-bottom:1px dashed var(--border); font-size:0.85rem; }
+  .extrato-consol-nome { flex:1; }
+  .extrato-consol-qtd { min-width:52px; text-align:right; color:var(--muted); }
+  .extrato-consol-val { min-width:84px; text-align:right; font-weight:500; font-variant-numeric:tabular-nums; }
   .extrato-total-row { display:flex; justify-content:space-between; padding:0.75rem 0 0; border-top:2px solid var(--border); margin-top:4px; }
   .btn-copiar { width:100%; padding:0.75rem; background:var(--sidebar-bg); color:rgba(255,255,255,0.9); border:none; border-radius:10px; font-family:'Inter',sans-serif; font-size:0.9rem; font-weight:600; cursor:pointer; margin-top:0.5rem; }
   .btn-wpp-extrato { width:100%; padding:0.75rem; background:#25D366; color:white; border:none; border-radius:10px; font-family:'Inter',sans-serif; font-size:0.9rem; font-weight:600; cursor:pointer; margin-top:0.5rem; }
@@ -897,6 +904,10 @@
     <button class="modal-close" onclick="fecharModal('modal-extrato')">✕</button>
     <div class="modal-title">📋 Extrato em aberto</div>
     <div id="extrato-cliente-info" style="font-size:0.85rem;color:var(--muted);margin-bottom:1rem;"></div>
+    <div class="extrato-modo" id="extrato-modo">
+      <button class="extrato-modo-btn active" data-modo="pedido" onclick="setExtratoModo('pedido')">📋 Por pedido</button>
+      <button class="extrato-modo-btn" data-modo="consolidado" onclick="setExtratoModo('consolidado')">🧮 Consolidado</button>
+    </div>
     <div id="extrato-pedidos-lista"></div>
     <div class="extrato-total-row">
       <span style="font-weight:500;font-size:0.95rem;">Total em aberto</span>
@@ -2979,21 +2990,45 @@ function limparBuscaFinanceiro() {
 let dadosFinanceiros = {};
 let extratoAtual = null;
 
-function abrirExtrato(nomeKey) {
-  const c = dadosFinanceiros[nomeKey];
-  if (!c) return;
-  extratoAtual = c;
+let extratoModo = 'pedido'; // 'pedido' (um card por pedido) ou 'consolidado' (somado por produto)
 
-  const telDisplay = c.tels && c.tels.length > 1 ? c.tels.join(' / ') : c.tel;
-  document.getElementById('extrato-cliente-info').innerHTML =
-    `<strong>${c.nome}</strong> · ${telDisplay}`;
-
-  // Ordena do mais antigo para o mais recente
-  const pedidosAbertos = c.pedidos
+// Pedidos com saldo em aberto, do mais antigo para o mais recente
+function pedidosAbertosDoExtrato(c) {
+  return c.pedidos
     .filter(p => (parseFloat(p.total) - p.totalPago) > 0.01)
     .sort((a,b) => new Date(a.criado_em) - new Date(b.criado_em));
+}
 
-  document.getElementById('extrato-pedidos-lista').innerHTML = pedidosAbertos.map(p => {
+// Junta todos os pedidos em aberto e soma por produto
+function consolidarExtrato(c) {
+  const abertos = pedidosAbertosDoExtrato(c);
+  const mapa = {};
+  abertos.forEach(p => (p.itens||[]).forEach(i => {
+    if (!mapa[i.sabor]) mapa[i.sabor] = { sabor:i.sabor, emoji:i.emoji||'', qtd:0, valor:0, precos:new Set() };
+    const q = i.quantidade||0, pu = parseFloat(i.preco_unit||0);
+    mapa[i.sabor].qtd += q;
+    mapa[i.sabor].valor += q*pu;
+    mapa[i.sabor].precos.add(pu);
+  }));
+  const produtos = Object.values(mapa).sort((a,b) => b.valor - a.valor);
+  return {
+    abertos, produtos,
+    totalItens: produtos.reduce((s,x)=>s+x.qtd,0),
+    somaProdutos: produtos.reduce((s,x)=>s+x.valor,0),
+    totalValor: abertos.reduce((s,p)=>s+parseFloat(p.total),0),
+    totalPago: abertos.reduce((s,p)=>s+p.totalPago,0),
+    totalAberto: abertos.reduce((s,p)=>s+Math.max(0,parseFloat(p.total)-p.totalPago),0)
+  };
+}
+
+function periodoConsolidado(cons) {
+  const fd = d => new Date(d).toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo'});
+  const a = fd(cons.abertos[0].criado_em), b = fd(cons.abertos[cons.abertos.length-1].criado_em);
+  return a === b ? a : a+' a '+b;
+}
+
+function htmlExtratoPorPedido(pedidosAbertos) {
+  return pedidosAbertos.map(p => {
     const data = new Date(p.criado_em).toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo'});
     const totalCookies = p.itens.reduce((s,i) => s+i.quantidade, 0);
     const itens = p.itens.map(i => i.emoji+' '+i.quantidade+'x '+i.sabor).join(', ');
@@ -3011,10 +3046,55 @@ function abrirExtrato(nomeKey) {
       <div class="extrato-pedido-resto">⏳ Em aberto: R$ ${resto.toFixed(2).replace('.',',')}</div>
     </div>`;
   }).join('');
+}
 
-  // Total em aberto = soma do saldo de cada pedido individualmente
+function htmlExtratoConsolidado(cons) {
+  if (!cons.abertos.length) return '<p style="color:var(--muted);font-size:0.85rem;text-align:center;padding:1rem;">Nenhum pedido em aberto.</p>';
+  const linhas = cons.produtos.map(x => {
+    const pu = x.precos.size === 1 ? ` <span style="color:var(--muted);font-size:0.72rem;">(${fmtBRL([...x.precos][0])} cada)</span>` : '';
+    return `<div class="extrato-consol-row"><span class="extrato-consol-nome">${x.emoji} ${escHtml(x.sabor)}${pu}</span><span class="extrato-consol-qtd">${x.qtd} un</span><span class="extrato-consol-val">${fmtBRL(x.valor)}</span></div>`;
+  }).join('');
+  const ajuste = cons.totalValor - cons.somaProdutos;
+  const linhaAjuste = Math.abs(ajuste) > 0.01
+    ? `<div class="extrato-consol-row"><span class="extrato-consol-nome" style="color:var(--muted);">Ajustes (taxa/desconto)</span><span class="extrato-consol-qtd"></span><span class="extrato-consol-val">${ajuste<0?'-':''}${fmtBRL(Math.abs(ajuste))}</span></div>` : '';
+  return `<div class="extrato-pedido">
+    <div class="extrato-pedido-header">
+      <span class="extrato-pedido-data">🧮 ${cons.abertos.length} pedido${cons.abertos.length>1?'s':''} · ${periodoConsolidado(cons)}</span>
+    </div>
+    ${linhas}${linhaAjuste}
+    <div class="extrato-consol-row" style="border-bottom:none;font-weight:600;"><span class="extrato-consol-nome">Total de itens</span><span class="extrato-consol-qtd">${cons.totalItens} un</span><span class="extrato-consol-val">${fmtBRL(cons.totalValor)}</span></div>
+    ${cons.totalPago > 0.01 ? `<div class="extrato-pedido-pag" style="margin-top:6px;">✓ Já pago: ${fmtBRL(cons.totalPago)}</div>` : ''}
+  </div>`;
+}
+
+function setExtratoModo(modo) {
+  extratoModo = modo;
+  renderExtrato();
+}
+
+function renderExtrato() {
+  const c = extratoAtual;
+  if (!c) return;
+  document.querySelectorAll('#extrato-modo .extrato-modo-btn').forEach(b => b.classList.toggle('active', b.dataset.modo === extratoModo));
+
+  const telDisplay = c.tels && c.tels.length > 1 ? c.tels.join(' / ') : c.tel;
+  document.getElementById('extrato-cliente-info').innerHTML = `<strong>${escHtml(c.nome)}</strong> · ${escHtml(telDisplay)}`;
+
+  const cons = consolidarExtrato(c);
+  document.getElementById('extrato-pedidos-lista').innerHTML =
+    extratoModo === 'consolidado' ? htmlExtratoConsolidado(cons) : htmlExtratoPorPedido(cons.abertos);
+
+  // Total em aberto = soma do saldo de cada pedido individualmente (igual nos dois modos)
   const totalAberto = c.pedidos.reduce((s,p) => s + Math.max(0, parseFloat(p.total) - p.totalPago), 0);
   document.getElementById('extrato-total-aberto').textContent = 'R$ '+totalAberto.toFixed(2).replace('.',',');
+}
+
+function abrirExtrato(nomeKey) {
+  const c = dadosFinanceiros[nomeKey];
+  if (!c) return;
+  extratoAtual = c;
+  extratoModo = 'pedido'; // sempre abre no extrato por pedido, como era antes
+  renderExtrato();
   abrirModal('modal-extrato');
 }
 
@@ -3112,6 +3192,18 @@ function gerarTextoExtrato() {
     .sort((a,b) => new Date(a.criado_em) - new Date(b.criado_em));
 
   const totalAberto = c.total - c.recebido;
+
+  if (extratoModo === 'consolidado') {
+    const cons = consolidarExtrato(c);
+    let txt = `*Consolidado de ${cons.abertos.length} pedido${cons.abertos.length>1?'s':''}* (${cons.abertos.length ? periodoConsolidado(cons) : '—'})\n`;
+    cons.produtos.forEach(x => { txt += `• ${x.sabor} — ${x.qtd} un — ${fmtBRL(x.valor)}\n`; });
+    const ajuste = cons.totalValor - cons.somaProdutos;
+    if (Math.abs(ajuste) > 0.01) txt += `• Ajustes (taxa/desconto) — ${ajuste<0?'-':''}${fmtBRL(Math.abs(ajuste))}\n`;
+    txt += `\n*Total de itens:* ${cons.totalItens} un — ${fmtBRL(cons.totalValor)}\n`;
+    if (cons.totalPago > 0.01) txt += `Pago: ${fmtBRL(cons.totalPago)}\n`;
+    txt += `\n💰 *Total em aberto: ${fmtBRL(cons.totalAberto)}*`;
+    return MENSAGENS.extrato(c.nome, txt);
+  }
 
   let conteudo = '';
   pedidosAbertos.forEach((p, idx) => {
