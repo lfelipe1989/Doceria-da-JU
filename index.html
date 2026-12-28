@@ -201,7 +201,7 @@ async function supaFetch(path, method='GET', body=null) {
 
 async function carregarProdutos() {
   try {
-    produtos = await supaFetch('produtos?ativo=eq.true&order=id.asc');
+    produtos = await supaFetch('produtos?ativo=eq.true&estabelecimento_id=eq.1&order=id.asc');
     qtys = {};
     produtos.forEach(p => qtys[p.id] = 0);
     renderProdutos();
@@ -288,14 +288,11 @@ async function submitOrder() {
     .map(p => ({ sabor: p.nome, emoji: p.emoji, quantidade: qtys[p.id], preco_unit: parseFloat(p.preco) }));
 
   try {
-    const res = await supaFetch('pedidos', 'POST', {
-      cliente_nome: name, cliente_telefone: phone,
-      cliente_endereco: address, observacoes: obs,
-      itens, total: totalValue(), tipo_entrega: delivery,
-      status: 'waiting', pago: false
+    const novoId = await supaFetch('rpc/criar_pedido', 'POST', {
+      p_estab: 1, p_nome: name, p_telefone: phone, p_endereco: address, p_obs: obs, p_tipo: delivery,
+      p_itens: produtos.filter(p => (qtys[p.id]||0) > 0).map(p => ({ produto_id: p.id, quantidade: qtys[p.id] }))
     });
-    pedidoId = res[0].id;
-    await salvarOuAtualizarCliente(name, phone, address);
+    pedidoId = novoId; window._telPedido = phone;
 
     const itemLines = itens.map(i => i.emoji + ' ' + i.quantidade + 'x ' + i.sabor).join('<br>');
     document.getElementById('order-detail-box').innerHTML =
@@ -346,8 +343,8 @@ async function iniciarPolling() {
   if (!pedidoId) return;
   pollingInterval = setInterval(async () => {
     try {
-      const data = await supaFetch('pedidos?id=eq.'+pedidoId+'&select=status');
-      if (data && data[0]) { atualizarTimeline(data[0].status); if (data[0].status==='done') clearInterval(pollingInterval); }
+      const st = await supaFetch('rpc/status_pedido', 'POST', { p_id: pedidoId, p_telefone: window._telPedido });
+      if (st) { atualizarTimeline(st); if (st==='done') clearInterval(pollingInterval); }
     } catch(e) {}
   }, 10000);
 }
