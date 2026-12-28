@@ -1449,9 +1449,8 @@ async function tokenValido() {
 window.fetch = async function(url, opts) {
   opts = opts || {};
   const base = SUPABASE_URL+'/rest/v1/';
-  if (typeof url === 'string' && url.startsWith(base)) {
-    const rest = url.slice(base.length);
-    url = base + rest;
+  const baseSt = SUPABASE_URL+'/storage/v1/object/';
+  if (typeof url === 'string' && (url.startsWith(base) || (url.startsWith(baseSt) && !url.startsWith(baseSt+'public/')))) {
     const tok = await tokenValido();
     if (tok) opts = Object.assign({}, opts, { headers: Object.assign({}, opts.headers, { 'Authorization':'Bearer '+tok }) });
   }
@@ -1811,9 +1810,9 @@ function buscarClientePedidos(val) {
   const filtrados = (todosClientes.length ? todosClientes : []).filter(c => c.nome.toLowerCase().includes(val.toLowerCase())).slice(0,6);
   if (!filtrados.length) { list.classList.remove('show'); return; }
   list.innerHTML = filtrados.map(c =>
-    `<div class="autocomplete-item" onclick="selecionarClientePedidos('${c.telefone}','${c.nome.replace(/'/g,"\\'")}')">
-      <div class="ac-name">${c.nome}</div>
-      <div class="ac-tel">${c.telefone}</div>
+    `<div class="autocomplete-item" onclick="selecionarClientePedidos('${jq(c.telefone)}','${jq(c.nome)}')">
+      <div class="ac-name">${escHtml(c.nome)}</div>
+      <div class="ac-tel">${escHtml(c.telefone)}</div>
     </div>`).join('');
   list.classList.add('show');
 }
@@ -1865,7 +1864,7 @@ function renderPedidos(pedidos, pags) {
     const dataPedido = dataHora.toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo'});
     const hora = dataHora.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit',timeZone:'America/Sao_Paulo'});
     const dataLabel = dataPedido === hoje ? hora : dataPedido + ' · ' + hora;
-    const itensStr = o.itens.map(i => i.emoji+' '+i.quantidade+'x '+i.sabor).join(' · ');
+    const itensStr = o.itens.map(i => escHtml(i.emoji)+' '+escHtml(i.quantidade)+'x '+escHtml(i.sabor)).join(' · ');
     const totalCookies = o.itens.reduce((s,i) => s+i.quantidade, 0);
     const totalFmt = 'R$ '+parseFloat(o.total).toFixed(2).replace('.',',');
     const pagsPedido = pagamentosDoPedido(o.id);
@@ -1874,17 +1873,17 @@ function renderPedidos(pedidos, pags) {
     const statusPag = totalPago <= 0 ? 'Sem pagamento' : restante <= 0 ? '✓ Pago' : 'Parcial: R$ '+totalPago.toFixed(2).replace('.',',');
     const corPag = totalPago <= 0 ? 'background:#FAE8E8;color:#8B1A1A;' : restante <= 0 ? 'background:#E8F5EE;color:#1A6B3C;' : 'background:#FEF3E2;color:#8B5E00;';
     const pagsHtml = pagsPedido.length ? '<div class="pagamentos-list">'+pagsPedido.map(p =>
-      `<div class="pagamento-item"><span>${new Date(p.criado_em).toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo'})} · ${p.observacao||''}</span><div style="display:flex;align-items:center;gap:6px;"><span class="pagamento-meio">${p.meio}</span><span style="font-weight:500;">R$ ${parseFloat(p.valor).toFixed(2).replace('.',',')}</span></div></div>`
+      `<div class="pagamento-item"><span>${new Date(p.criado_em).toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo'})} · ${escHtml(p.observacao||'')}</span><div style="display:flex;align-items:center;gap:6px;"><span class="pagamento-meio">${escHtml(p.meio)}</span><span style="font-weight:500;">R$ ${parseFloat(p.valor).toFixed(2).replace('.',',')}</span></div></div>`
     ).join('')+'</div>' : '';
     return `<div class="order-card">
       <div class="order-top">
         <div>
-          <div class="order-client">${o.cliente_nome}</div>
+          <div class="order-client">${escHtml(o.cliente_nome)}</div>
           <div class="order-detail">${itensStr} <span style="color:var(--brown);font-weight:500;">(${totalCookies})</span></div>
           <div class="order-detail" style="margin-top:2px;">💰 <strong>${totalFmt}</strong></div>
-          <div class="order-detail" style="margin-top:2px;">📍 ${o.cliente_endereco}</div>
-          <div class="order-detail" style="margin-top:2px;">📱 ${o.cliente_telefone}</div>
-          ${o.observacoes?`<div class="order-detail" style="margin-top:2px;">📝 ${o.observacoes}</div>`:''}
+          <div class="order-detail" style="margin-top:2px;">📍 ${escHtml(o.cliente_endereco)}</div>
+          <div class="order-detail" style="margin-top:2px;">📱 ${escHtml(o.cliente_telefone)}</div>
+          ${o.observacoes?`<div class="order-detail" style="margin-top:2px;">📝 ${escHtml(o.observacoes)}</div>`:''}
         </div>
         <div style="text-align:right;flex-shrink:0;margin-left:1rem;">
           <span class="badge ${s.badge}">${s.label}</span>
@@ -1895,7 +1894,7 @@ function renderPedidos(pedidos, pags) {
       </div>
       ${pagsHtml}
       <div class="order-actions">
-        ${s.next?`<button class="action-btn ${s.nextClass}" onclick="avancarStatus(${o.id},'${s.next}')">${s.nextLabel}</button>`:''}
+        ${s.next?`<button class="action-btn ${s.nextClass}" onclick="avancarStatus(${o.id},'${jq(s.next)}')">${s.nextLabel}</button>`:''}
         ${o.status==='waiting'?`<button class="action-btn btn-reject" onclick="recusarPedido(${o.id})">✕ Recusar</button>`:''}
         <button class="action-btn btn-wpp" onclick="enviarWhatsapp(${o.id})">💬 WhatsApp</button>
         <button class="action-btn btn-pay" onclick="abrirModalPagamento(${o.id})">💰 Registrar pagamento</button>
@@ -1960,7 +1959,7 @@ function abrirModalPagamento(pedidoId) {
   const totalPago = totalPagoPedido(pedidoId);
   const restante = parseFloat(o.total) - totalPago;
   document.getElementById('modal-pay-info').innerHTML =
-    `<strong>${o.cliente_nome}</strong> · ${o.itens.map(i=>i.quantidade+'x '+i.sabor).join(', ')}<br>
+    `<strong>${escHtml(o.cliente_nome)}</strong> · ${escHtml(o.itens.map(i=>i.quantidade+'x '+i.sabor).join(', '))}<br>
      Total: <strong>R$ ${parseFloat(o.total).toFixed(2).replace('.',',')}</strong> · 
      Pago: <strong>R$ ${totalPago.toFixed(2).replace('.',',')}</strong> · 
      Restante: <strong style="color:${restante>0?'#8B1A1A':'#1A6B3C'}">R$ ${restante.toFixed(2).replace('.',',')}</strong>`;
@@ -2138,19 +2137,19 @@ function renderProdutosModal() {
     : produtosModal;
   document.getElementById('np-produtos').innerHTML = lista.map(p => `
     <div class="modal-product">
-      <span style="font-size:1.5rem;">${p.emoji}</span>
+      <span style="font-size:1.5rem;">${escHtml(p.emoji)}</span>
       <div class="modal-product-info">
-        <div class="modal-product-name">${p.nome}${p._legado?' <span style="color:var(--muted);font-size:0.7rem;">(removido do cardápio)</span>':''}${p.ativo===false&&!p._legado?' <span style="color:var(--muted);font-size:0.7rem;">(inativo)</span>':''}</div>
+        <div class="modal-product-name">${escHtml(p.nome)}${p._legado?' <span style="color:var(--muted);font-size:0.7rem;">(removido do cardápio)</span>':''}${p.ativo===false&&!p._legado?' <span style="color:var(--muted);font-size:0.7rem;">(inativo)</span>':''}</div>
         <div class="modal-product-price-row">
-          <span class="modal-product-price" id="mprice-display-${p.id}" onclick="editarPrecoModal('${p.id}')">R$ ${parseFloat(p.preco).toFixed(2).replace('.',',')} ✏️</span>
-          <input class="modal-product-price-input" type="number" step="0.01" min="0" id="mprice-input-${p.id}" value="${parseFloat(p.preco).toFixed(2)}" onblur="salvarPrecoModal('${p.id}')" onkeydown="if(event.key==='Enter') salvarPrecoModal('${p.id}')"/>
+          <span class="modal-product-price" id="mprice-display-${p.id}" onclick="editarPrecoModal('${jq(p.id)}')">R$ ${parseFloat(p.preco).toFixed(2).replace('.',',')} ✏️</span>
+          <input class="modal-product-price-input" type="number" step="0.01" min="0" id="mprice-input-${p.id}" value="${parseFloat(p.preco).toFixed(2)}" onblur="salvarPrecoModal('${jq(p.id)}')" onkeydown="if(event.key==='Enter') salvarPrecoModal('${jq(p.id)}')"/>
           <span class="modal-product-price-tag" id="mprice-tag-${p.id}" style="${precosModal[p.id]!==undefined?'display:inline-block;':''}">preço ajustado</span>
         </div>
       </div>
       <div class="modal-qty-ctrl">
-        <button class="modal-qty-btn" onclick="changeQtyModal('${p.id}',-1)">−</button>
-        <input class="modal-qty-num" type="number" min="0" id="mqty-${p.id}" value="${qtysModal[p.id]||0}" oninput="setQtyModal('${p.id}',this.value)" onblur="fixQtyModal('${p.id}')" onfocus="this.select()"/>
-        <button class="modal-qty-btn" onclick="changeQtyModal('${p.id}',1)">+</button>
+        <button class="modal-qty-btn" onclick="changeQtyModal('${jq(p.id)}',-1)">−</button>
+        <input class="modal-qty-num" type="number" min="0" id="mqty-${p.id}" value="${qtysModal[p.id]||0}" oninput="setQtyModal('${jq(p.id)}',this.value)" onblur="fixQtyModal('${jq(p.id)}')" onfocus="this.select()"/>
+        <button class="modal-qty-btn" onclick="changeQtyModal('${jq(p.id)}',1)">+</button>
       </div>
     </div>`).join('');
 
@@ -2215,7 +2214,7 @@ function atualizarResumoModal() {
   const itens = produtosModal.filter(p => (qtysModal[p.id]||0)>0);
   if (!itens.length) { document.getElementById('np-resumo').style.display='none'; return; }
   const total = itens.reduce((s,p) => s+(qtysModal[p.id]*precoEfetivo(p.id)),0);
-  document.getElementById('np-resumo-itens').innerHTML = itens.map(p => `<div>${qtysModal[p.id]}x ${p.nome} = R$ ${(qtysModal[p.id]*precoEfetivo(p.id)).toFixed(2).replace('.',',')}${precosModal[p.id]!==undefined?' <span style="color:var(--pink-dark);font-size:0.72rem;">(preço ajustado)</span>':''}</div>`).join('');
+  document.getElementById('np-resumo-itens').innerHTML = itens.map(p => `<div>${qtysModal[p.id]}x ${escHtml(p.nome)} = R$ ${(qtysModal[p.id]*precoEfetivo(p.id)).toFixed(2).replace('.',',')}${precosModal[p.id]!==undefined?' <span style="color:var(--pink-dark);font-size:0.72rem;">(preço ajustado)</span>':''}</div>`).join('');
   document.getElementById('np-total').textContent = 'R$ '+total.toFixed(2).replace('.',',');
   document.getElementById('np-resumo').style.display='block';
 }
@@ -2227,8 +2226,8 @@ function buscarCliente(val) {
   if (!filtrados.length) { list.classList.remove('show'); return; }
   list.innerHTML = filtrados.map(c =>
     `<div class="autocomplete-item" onclick="selecionarCliente(${c.id})">
-      <div class="ac-name">${c.nome}</div>
-      <div class="ac-tel">${c.telefone} · ${c.endereco||''}</div>
+      <div class="ac-name">${escHtml(c.nome)}</div>
+      <div class="ac-tel">${escHtml(c.telefone)} · ${escHtml(c.endereco||'')}</div>
     </div>`).join('');
   list.classList.add('show');
 }
@@ -2914,7 +2913,7 @@ async function carregarFinanceiro() {
     pagsPeriodo.forEach(p=>{meios[p.meio]=(meios[p.meio]||0)+parseFloat(p.valor);});
     const maxMeio=Math.max(...Object.values(meios),1);
     document.getElementById('fin-meios').innerHTML=Object.entries(meios).sort((a,b)=>b[1]-a[1]).map(([m,v])=>
-      `<div class="bar-row"><span class="bar-label" style="width:110px;">${m}</span><div class="bar-track"><div class="bar-fill" style="width:${Math.round(v/maxMeio*100)}%;background:var(--tiffany);"></div></div><span style="font-size:0.78rem;font-weight:500;color:var(--muted);width:80px;text-align:right;">R$ ${v.toFixed(2).replace('.',',')}</span></div>`).join('')||'<p style="color:var(--muted);font-size:0.85rem;">Nenhum pagamento no período.</p>';
+      `<div class="bar-row"><span class="bar-label" style="width:110px;">${escHtml(m)}</span><div class="bar-track"><div class="bar-fill" style="width:${Math.round(v/maxMeio*100)}%;background:var(--tiffany);"></div></div><span style="font-size:0.78rem;font-weight:500;color:var(--muted);width:80px;text-align:right;">R$ ${v.toFixed(2).replace('.',',')}</span></div>`).join('')||'<p style="color:var(--muted);font-size:0.85rem;">Nenhum pagamento no período.</p>';
 
     // Contas em aberto — busca TODOS os pedidos de todos os tempos, sem filtro de período
     // para não perder pedidos antigos que ainda estão em aberto
@@ -2967,13 +2966,13 @@ function renderContasAberto(clientes) {
     const telDisplay = c.tels && c.tels.length > 1 ? c.tels.join(' / ') : c.tel;
     const nomeKey = c.nome.trim().toLowerCase().replace(/\s+/g,' ');
     return `<tr>
-      <td><strong>${c.nome}</strong></td>
+      <td><strong>${escHtml(c.nome)}</strong></td>
       <td style="color:var(--muted);font-size:0.8rem;">${telDisplay}</td>
       <td>${c.pedidos.length}</td>
       <td>R$ ${c.total.toFixed(2).replace('.',',')}</td>
       <td>R$ ${c.recebido.toFixed(2).replace('.',',')}</td>
       <td class="em-aberto">R$ ${aberto}</td>
-      <td><button class="action-btn btn-pay" onclick="abrirExtrato('${nomeKey}')">📋 Extrato</button></td>
+      <td><button class="action-btn btn-pay" onclick="abrirExtrato('${jq(nomeKey)}')">📋 Extrato</button></td>
     </tr>`;
   }).join('') :
     '<tr><td colspan="7" style="color:var(--muted);text-align:center;padding:1.5rem;">✅ Nenhuma conta em aberto no período!</td></tr>';
@@ -2994,8 +2993,8 @@ function buscarClienteFinanceiro(val) {
   list.innerHTML = filtrados.map(c => {
     const nomeKey = c.nome.trim().toLowerCase().replace(/\s+/g,' ').replace(/'/g,"\\'");
     const telDisplay = c.tels && c.tels.length > 1 ? c.tels.join(' / ') : c.tel;
-    return `<div class="autocomplete-item" onclick="selecionarClienteFinanceiro('${nomeKey}','${c.nome.replace(/'/g,"\\'")}')">
-      <div class="ac-name">${c.nome}</div>
+    return `<div class="autocomplete-item" onclick="selecionarClienteFinanceiro('${jq(nomeKey)}','${jq(c.nome)}')">
+      <div class="ac-name">${escHtml(c.nome)}</div>
       <div class="ac-tel">${telDisplay}</div>
     </div>`;
   }).join('');
@@ -3083,7 +3082,7 @@ function htmlExtratoConsolidado(cons) {
   if (!cons.abertos.length) return '<p style="color:var(--muted);font-size:0.85rem;text-align:center;padding:1rem;">Nenhum pedido em aberto.</p>';
   const linhas = cons.produtos.map(x => {
     const pu = x.precos.size === 1 ? ` <span style="color:var(--muted);font-size:0.72rem;">(${fmtBRL([...x.precos][0])} cada)</span>` : '';
-    return `<div class="extrato-consol-row"><span class="extrato-consol-nome">${x.emoji} ${escHtml(x.sabor)}${pu}</span><span class="extrato-consol-qtd">${x.qtd} un</span><span class="extrato-consol-val">${fmtBRL(x.valor)}</span></div>`;
+    return `<div class="extrato-consol-row"><span class="extrato-consol-nome">${escHtml(x.emoji)} ${escHtml(x.sabor)}${pu}</span><span class="extrato-consol-qtd">${x.qtd} un</span><span class="extrato-consol-val">${fmtBRL(x.valor)}</span></div>`;
   }).join('');
   const ajuste = cons.totalValor - cons.somaProdutos;
   const linhaAjuste = Math.abs(ajuste) > 0.01
@@ -3307,7 +3306,7 @@ function renderAlertaResumo(lista) {
   if (!abaixo.length) {
     box.innerHTML = '<div class="alerta-resumo-box ok">✅ Nenhum cliente abaixo da média esta semana. Tudo correndo bem!</div>';
   } else {
-    box.innerHTML = `<div class="alerta-resumo-box">⚠️ <strong>${abaixo.length} cliente${abaixo.length>1?'s':''}</strong> comprando abaixo da média nos últimos 7 dias: ${abaixo.map(c=>c.nome).join(', ')}.</div>`;
+    box.innerHTML = `<div class="alerta-resumo-box">⚠️ <strong>${abaixo.length} cliente${abaixo.length>1?'s':''}</strong> comprando abaixo da média nos últimos 7 dias: ${escHtml(abaixo.map(c=>c.nome).join(', '))}.</div>`;
   }
 }
 
@@ -3327,15 +3326,15 @@ function renderClientes(lista) {
     const num = c.telefone.replace(/\D/g,'');
     const br = num.startsWith('55') ? num : '55'+num;
     return `<tr class="${c._abaixoMedia?'abaixo-media':''}">
-      <td><a href="#" onclick="abrirPerfilCliente('${c.telefone}');return false;" style="color:var(--text);font-weight:500;text-decoration:none;border-bottom:1px dashed var(--pink-border);">${c.nome}</a></td>
-      <td style="color:var(--muted)">${c.telefone}</td>
+      <td><a href="#" onclick="abrirPerfilCliente('${jq(c.telefone)}');return false;" style="color:var(--text);font-weight:500;text-decoration:none;border-bottom:1px dashed var(--pink-border);">${escHtml(c.nome)}</a></td>
+      <td style="color:var(--muted)">${escHtml(c.telefone)}</td>
       <td>${c._media.toFixed(1)}/sem</td>
       <td>${c._ultimos7} cookies</td>
       <td>${statusHtml}</td>
       <td style="display:flex;gap:6px;">
-        <button class="action-btn btn-pay" onclick="abrirPerfilCliente('${c.telefone}')">👁️ Ver perfil</button>
+        <button class="action-btn btn-pay" onclick="abrirPerfilCliente('${jq(c.telefone)}')">👁️ Ver perfil</button>
         <button class="action-btn" style="background:var(--purple-bg);color:var(--purple);border-color:#CEBEF0;" onclick="abrirEditarCliente(${c.id})">✏️ Editar</button>
-        ${c._abaixoMedia ? `<button class="action-btn btn-wpp" onclick="contatarClienteBaixo('${br}','${c.nome.replace(/'/g,"\\'")}')">💬 Contatar</button>` : ''}
+        ${c._abaixoMedia ? `<button class="action-btn btn-wpp" onclick="contatarClienteBaixo('${jq(br)}','${jq(c.nome)}')">💬 Contatar</button>` : ''}
       </td>
     </tr>`;
   }).join('');
@@ -3447,8 +3446,8 @@ async function abrirPerfilCliente(tel) {
   document.getElementById('perfil-conteudo').innerHTML = `
     <div class="perfil-header">
       <div>
-        <div class="perfil-nome">${cliente.nome}</div>
-        <div class="perfil-tel">${cliente.telefone}${cliente.endereco?' · '+cliente.endereco:''}</div>
+        <div class="perfil-nome">${escHtml(cliente.nome)}</div>
+        <div class="perfil-tel">${escHtml(cliente.telefone)}${escHtml(cliente.endereco?' · '+cliente.endereco:'')}</div>
         <div class="perfil-tags">
           <span class="status-tag ${emAberto>0.01?'status-abaixo':'status-acima'}">${emAberto>0.01?'⏳ R$ '+emAberto.toFixed(2).replace('.',',')+' em aberto':'✅ Sem pendências'}</span>
           <span class="status-tag status-neutro">${tendencia}</span>
@@ -3474,7 +3473,7 @@ async function abrirPerfilCliente(tel) {
 
     <div class="perfil-tabcontent active" id="perfil-tab-pedidos">
       ${pedidosCliente.length ? pedidosCliente.map(p => {
-        const itensStr = p.itens.map(i => i.emoji+' '+i.quantidade+'x '+i.sabor).join(', ');
+        const itensStr = p.itens.map(i => escHtml(i.emoji)+' '+escHtml(i.quantidade)+'x '+escHtml(i.sabor)).join(', ');
         const data = new Date(p.criado_em).toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo'});
         const pagPedido = pags.filter(pg => pg.pedido_id === p.id).reduce((s,pg)=>s+parseFloat(pg.valor),0);
         const statusLabel = statusMap[p.status]?.label || p.status;
@@ -3493,20 +3492,20 @@ async function abrirPerfilCliente(tel) {
     <div class="perfil-tabcontent" id="perfil-tab-pagamentos">
       ${pags.length ? pags.map(p => `
         <div class="perfil-pag-row">
-          <span>${new Date(p.criado_em).toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo'})} · <span class="pagamento-meio">${p.meio}</span> ${p.observacao?'· '+p.observacao:''}</span>
+          <span>${new Date(p.criado_em).toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo'})} · <span class="pagamento-meio">${escHtml(p.meio)}</span> ${escHtml(p.observacao?'· '+p.observacao:'')}</span>
           <span style="font-weight:500;">R$ ${parseFloat(p.valor).toFixed(2).replace('.',',')}</span>
         </div>`).join('') : '<p style="color:var(--muted);font-size:0.85rem;text-align:center;padding:1.5rem;">Nenhum pagamento registrado ainda.</p>'}
       ${Object.keys(meiosPagamento).length ? `<div style="margin-top:1rem;padding-top:1rem;border-top:1px solid var(--border);">
         <div class="report-card-title">Resumo por meio de pagamento</div>
-        ${Object.entries(meiosPagamento).sort((a,b)=>b[1]-a[1]).map(([m,v]) => `<div class="bar-row"><span class="bar-label" style="width:140px;">${m}</span><div class="bar-track"><div class="bar-fill" style="width:${Math.round(v/totalPago*100)}%;background:var(--tiffany);"></div></div><span class="bar-val" style="width:70px;">R$ ${v.toFixed(2).replace('.',',')}</span></div>`).join('')}
+        ${Object.entries(meiosPagamento).sort((a,b)=>b[1]-a[1]).map(([m,v]) => `<div class="bar-row"><span class="bar-label" style="width:140px;">${escHtml(m)}</span><div class="bar-track"><div class="bar-fill" style="width:${Math.round(v/totalPago*100)}%;background:var(--tiffany);"></div></div><span class="bar-val" style="width:70px;">R$ ${v.toFixed(2).replace('.',',')}</span></div>`).join('')}
       </div>` : ''}
     </div>
 
     <div class="perfil-tabcontent" id="perfil-tab-sabores">
-      <div class="report-card-title">Sabores favoritos (${saborFavorito} é o preferido)</div>
+      <div class="report-card-title">Sabores favoritos (${escHtml(saborFavorito)} é o preferido)</div>
       ${saboresOrdenados.length ? saboresOrdenados.map(([s,q]) => {
         const val = pedidosCliente.reduce((acc,p) => acc + p.itens.filter(i=>i.sabor===s).reduce((a,i)=>a+(i.quantidade*parseFloat(i.preco_unit||0)),0), 0);
-        return `<div class="bar-row"><span class="bar-label">${s}</span><div class="bar-track"><div class="bar-fill" style="width:${Math.round(q/maxSabor*100)}%;background:${coresSabor[s]||'#F2A7C3'};"></div></div><span class="bar-val" style="width:auto;min-width:30px;">${q} un</span><span style="font-size:0.72rem;color:var(--muted);margin-left:6px;white-space:nowrap;">R$ ${val.toFixed(2).replace('.',',')}</span></div>`;
+        return `<div class="bar-row"><span class="bar-label">${escHtml(s)}</span><div class="bar-track"><div class="bar-fill" style="width:${Math.round(q/maxSabor*100)}%;background:${coresSabor[s]||'#F2A7C3'};"></div></div><span class="bar-val" style="width:auto;min-width:30px;">${q} un</span><span style="font-size:0.72rem;color:var(--muted);margin-left:6px;white-space:nowrap;">R$ ${val.toFixed(2).replace('.',',')}</span></div>`;
       }).join('') : '<p style="color:var(--muted);font-size:0.85rem;">Sem dados ainda.</p>'}
     </div>
 
@@ -3576,7 +3575,7 @@ async function carregarPersonalizacao() {
 
     const logoParaPreview = res[0].logo_url || (isDoceriaJu ? 'logo.png' : null);
     if (logoParaPreview) {
-      document.getElementById('pers-logo-preview').innerHTML = `<img src="${logoParaPreview}" style="width:100%;height:100%;object-fit:cover;"/>`;
+      document.getElementById('pers-logo-preview').innerHTML = `<img src="${escHtml(logoParaPreview)}" style="width:100%;height:100%;object-fit:cover;"/>`;
     } else {
       document.getElementById('pers-logo-preview').innerHTML = '🏪';
     }
@@ -3618,6 +3617,16 @@ function restaurarCoresPadrao() {
   setColorInputs('texto', isDoceriaJu ? '#3D1C02' : '#1A1A1A');
 }
 
+
+// Só imagens comuns, até 5 MB. A extensão vem do tipo real do arquivo, não do nome.
+function validarImagem(file) {
+  const tipos = { 'image/jpeg':'jpg', 'image/png':'png', 'image/webp':'webp', 'image/gif':'gif' };
+  const ext = tipos[file.type];
+  if (!ext) throw new Error('Use uma imagem JPG, PNG, WEBP ou GIF.');
+  if (file.size > 5*1024*1024) throw new Error('A imagem é grande demais (máximo 5 MB).');
+  return ext;
+}
+
 async function uploadLogoEstabelecimento(input) {
   if (!input.files || !input.files[0]) return;
   const file = input.files[0];
@@ -3630,13 +3639,12 @@ async function uploadLogoEstabelecimento(input) {
   reader.readAsDataURL(file);
 
   try {
-    const ext = file.name.split('.').pop();
+    const ext = validarImagem(file);
     const path = `${estabelecimentoId}/logo.${ext}`;
     const res = await fetch(`${SUPABASE_URL}/storage/v1/object/logos/${path}`, {
       method: 'POST',
       headers: {
         'apikey': SUPABASE_KEY,
-        'Authorization': 'Bearer ' + SUPABASE_KEY,
         'Content-Type': file.type,
         'x-upsert': 'true'
       },
@@ -3651,7 +3659,7 @@ async function uploadLogoEstabelecimento(input) {
     showToast('✓ Logo atualizada!');
   } catch(e) {
     console.error(e);
-    showToast('Erro ao enviar a logo.');
+    showToast(e && /Use uma imagem|grande demais/.test(e.message||'') ? e.message : 'Erro ao enviar a logo.');
   }
 }
 
@@ -3689,19 +3697,29 @@ function renderMensagens() {
           <div style="font-size:0.75rem;color:var(--muted);margin-top:3px;">${m.descricao}</div>
         </div>
         <div style="display:flex;gap:6px;">
-          <button class="btn-edit" id="mbtn-edit-${m.chave}" onclick="editarMensagem('${m.chave}')">✏️ Editar</button>
-          <button class="btn-save-p" id="mbtn-save-${m.chave}" onclick="salvarMensagem('${m.chave}')" style="display:none;">✓ Salvar</button>
-          <button class="btn-cancel-p" id="mbtn-cancel-${m.chave}" onclick="cancelarMensagem('${m.chave}')" style="display:none;">✕</button>
+          <button class="btn-edit" id="mbtn-edit-${m.chave}" onclick="editarMensagem('${jq(m.chave)}')">✏️ Editar</button>
+          <button class="btn-save-p" id="mbtn-save-${m.chave}" onclick="salvarMensagem('${jq(m.chave)}')" style="display:none;">✓ Salvar</button>
+          <button class="btn-cancel-p" id="mbtn-cancel-${m.chave}" onclick="cancelarMensagem('${jq(m.chave)}')" style="display:none;">✕</button>
         </div>
       </div>
       <div id="msg-display-${m.chave}" style="background:var(--pink-pale);border-radius:8px;padding:0.75rem;font-size:0.78rem;color:var(--text);white-space:pre-wrap;line-height:1.6;">${escHtml(getMensagem(m.chave))}</div>
-      <textarea id="msg-input-${m.chave}" style="display:none;width:100%;min-height:160px;padding:0.75rem;border:1.5px solid var(--pink);border-radius:8px;font-family:'Inter',sans-serif;font-size:0.82rem;color:var(--text);resize:vertical;outline:none;line-height:1.6;" onkeydown="if(event.ctrlKey&&event.key==='Enter') salvarMensagem('${m.chave}')">${escHtml(getMensagem(m.chave))}</textarea>
+      <textarea id="msg-input-${m.chave}" style="display:none;width:100%;min-height:160px;padding:0.75rem;border:1.5px solid var(--pink);border-radius:8px;font-family:'Inter',sans-serif;font-size:0.82rem;color:var(--text);resize:vertical;outline:none;line-height:1.6;" onkeydown="if(event.ctrlKey&&event.key==='Enter') salvarMensagem('${jq(m.chave)}')">${escHtml(getMensagem(m.chave))}</textarea>
       <div id="msg-hint-${m.chave}" style="display:none;font-size:0.72rem;color:var(--muted);margin-top:4px;">Ctrl+Enter para salvar rapidamente</div>
     </div>`).join('');
 }
 
 function escHtml(str) {
-  return (str||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  return String(str == null ? '' : str)
+    .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+    .replace(/"/g,'&quot;').replace(/'/g,'&#39;').replace(/`/g,'&#96;');
+}
+// Texto dentro de aspas simples de um handler inline (onclick="f('${jq(x)}')"):
+// primeiro escapa para JavaScript, depois para HTML.
+function jq(str) {
+  return escHtml(String(str == null ? '' : str)
+    .replace(/\\/g,'\\\\').replace(/'/g,"\\'")
+    .replace(/\n/g,'\\n').replace(/\r/g,'\\r')
+    .replace(/\u2028/g,'\\u2028').replace(/\u2029/g,'\\u2029'));
 }
 
 function editarMensagem(chave) {
@@ -3741,23 +3759,23 @@ async function salvarMensagem(chave) {
 function renderCardapio() {
   document.getElementById('cardapio-lista').innerHTML = produtosAdmin.map(p => {
     const imgEl = p.img_url
-      ? `<img src="${p.img_url}" style="width:56px;height:56px;border-radius:50%;object-fit:cover;flex-shrink:0;"/>`
-      : `<span style="font-size:2rem;width:56px;height:56px;display:flex;align-items:center;justify-content:center;background:var(--pink-pale);border-radius:50%;flex-shrink:0;">${p.emoji||'🛍️'}</span>`;
+      ? `<img src="${escHtml(p.img_url)}" style="width:56px;height:56px;border-radius:50%;object-fit:cover;flex-shrink:0;"/>`
+      : `<span style="font-size:2rem;width:56px;height:56px;display:flex;align-items:center;justify-content:center;background:var(--pink-pale);border-radius:50%;flex-shrink:0;">${escHtml(p.emoji||'🛍️')}</span>`;
     const ativoBadge = p.ativo
       ? `<span class="ativo-badge" style="background:var(--green-bg);color:var(--green);">✅ Ativo</span>`
       : `<span class="ativo-badge" style="background:var(--red-bg);color:var(--red);">⛔ Inativo</span>`;
     return `<div class="product-edit-card" style="opacity:${p.ativo?'1':'0.6'};">
       ${imgEl}
       <div style="flex:1;min-width:0;">
-        <div style="font-weight:500;font-size:0.95rem;">${p.nome}</div>
-        <div style="font-size:0.75rem;color:var(--muted);margin-top:2px;">${p.descricao||''}</div>
+        <div style="font-weight:500;font-size:0.95rem;">${escHtml(p.nome)}</div>
+        <div style="font-size:0.75rem;color:var(--muted);margin-top:2px;">${escHtml(p.descricao||'')}</div>
         <div style="font-size:0.85rem;color:var(--brown);font-weight:500;margin-top:4px;">R$ ${parseFloat(p.preco).toFixed(2).replace('.',',')}</div>
       </div>
       ${ativoBadge}
       <div style="display:flex;gap:6px;flex-shrink:0;">
         <button class="btn-edit" onclick="abrirModalProduto(${p.id})">✏️ Editar</button>
         <button class="btn-edit" onclick="toggleAtivoProduto(${p.id})" style="background:${p.ativo?'var(--red-bg)':'var(--green-bg)'};color:${p.ativo?'var(--red)':'var(--green)'};">${p.ativo?'⛔ Desativar':'✅ Ativar'}</button>
-        <button class="btn-edit" onclick="excluirProduto(${p.id},'${p.nome.replace(/'/g,"\\'")}')" style="background:var(--red-bg);color:var(--red);">🗑️ Excluir</button>
+        <button class="btn-edit" onclick="excluirProduto(${p.id},'${jq(p.nome)}')" style="background:var(--red-bg);color:var(--red);">🗑️ Excluir</button>
       </div>
     </div>`;
   }).join('');
@@ -3816,7 +3834,7 @@ function abrirModalProduto(id) {
     document.getElementById('prod-emoji-display').textContent = p.emoji || '🛍️';
     document.querySelector(`input[name="prod-status"][value="${p.ativo?'ativo':'inativo'}"]`).checked = true;
     if (p.img_url) {
-      document.getElementById('prod-emoji-display').innerHTML = `<img src="${p.img_url}" style="width:90px;height:90px;object-fit:cover;border-radius:50%;"/>`;
+      document.getElementById('prod-emoji-display').innerHTML = `<img src="${escHtml(p.img_url)}" style="width:90px;height:90px;object-fit:cover;border-radius:50%;"/>`;
     }
   } else {
     document.getElementById('modal-produto-titulo').textContent = '➕ Novo produto';
@@ -3850,13 +3868,12 @@ function atualizarEmojiPreview(val) {
 }
 
 async function uploadImagem(file, produtoId) {
-  const ext = file.name.split('.').pop();
+  const ext = validarImagem(file);
   const path = `${estabelecimentoId}/${produtoId}.${ext}`;
   const res = await fetch(`${SUPABASE_URL}/storage/v1/object/produtos/${path}`, {
     method: 'POST',
     headers: {
       'apikey': SUPABASE_KEY,
-      'Authorization': 'Bearer ' + SUPABASE_KEY,
       'Content-Type': file.type,
       'x-upsert': 'true'
     },
@@ -3911,7 +3928,7 @@ async function salvarProduto() {
   } catch(e) {
     document.getElementById('prod-upload-progress').style.display = 'none';
     console.error(e);
-    showToast('Erro ao salvar produto.');
+    showToast(e && /Use uma imagem|grande demais/.test(e.message||'') ? e.message : 'Erro ao salvar produto.');
   }
 }
 
@@ -4039,7 +4056,7 @@ function formatQtdComEmbalagem(insumo) {
   if (insumo.embalagem_nome && insumo.embalagem_qtd > 0) {
     const embs = (parseFloat(insumo.estoque_atual) / parseFloat(insumo.embalagem_qtd))
       .toLocaleString('pt-BR', {maximumFractionDigits:1});
-    return `${base} <span style="color:var(--muted);font-size:0.75rem;">(${embs} ${insumo.embalagem_nome})</span>`;
+    return `${escHtml(base)} <span style="color:var(--muted);font-size:0.75rem;">(${embs} ${escHtml(insumo.embalagem_nome)})</span>`;
   }
   return base;
 }
@@ -4058,16 +4075,16 @@ function abrirListaCompras() {
       let embHtml = '';
       if (i.embalagem_nome && i.embalagem_qtd > 0) {
         const embs = Math.ceil(falta / i.embalagem_qtd);
-        embHtml = `<span style="color:var(--tiffany-dark);font-size:0.78rem;">≈ ${embs} ${i.embalagem_nome}(s)</span>`;
+        embHtml = `<span style="color:var(--tiffany-dark);font-size:0.78rem;">≈ ${embs} ${escHtml(i.embalagem_nome)}(s)</span>`;
       }
       return `<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--border);">
         <div>
-          <div style="font-weight:500;font-size:0.9rem;">${i.nome}</div>
+          <div style="font-weight:500;font-size:0.9rem;">${escHtml(i.nome)}</div>
           ${embHtml}
         </div>
         <div style="text-align:right;">
-          <div style="font-size:0.8rem;color:var(--muted);">Atual: ${formatQtd(i.estoque_atual,i.unidade)}</div>
-          <div style="font-size:0.85rem;color:var(--red);font-weight:500;">Mín: ${formatQtd(i.estoque_minimo,i.unidade)}</div>
+          <div style="font-size:0.8rem;color:var(--muted);">Atual: ${escHtml(formatQtd(i.estoque_atual,i.unidade))}</div>
+          <div style="font-size:0.85rem;color:var(--red);font-weight:500;">Mín: ${escHtml(formatQtd(i.estoque_minimo,i.unidade))}</div>
         </div>
       </div>`;
     }).join('');
@@ -4103,23 +4120,23 @@ function renderInsumosLista() {
     return `<div class="order-card" style="margin-bottom:8px;">
       <div style="display:flex;align-items:center;gap:1rem;flex-wrap:wrap;">
         <div style="flex:1;min-width:150px;">
-          <div style="font-weight:500;font-size:0.95rem;">${i.nome}</div>
+          <div style="font-weight:500;font-size:0.95rem;">${escHtml(i.nome)}</div>
           <div style="font-size:0.75rem;color:var(--muted);margin-top:2px;">
-            R$ ${parseFloat(i.preco_por_unidade||0).toLocaleString('pt-BR',{minimumFractionDigits:4,maximumFractionDigits:4})} / ${i.unidade}
+            R$ ${parseFloat(i.preco_por_unidade||0).toLocaleString('pt-BR',{minimumFractionDigits:4,maximumFractionDigits:4})} / ${escHtml(i.unidade)}
             · Valor: R$ ${valorEstoque.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})}
           </div>
         </div>
         <div style="text-align:center;min-width:140px;">
           <div style="font-size:1.3rem;font-weight:500;color:${cor};">${qtdDisplay}</div>
-          <div style="font-size:0.7rem;color:var(--muted);">mín: ${formatQtd(i.estoque_minimo,i.unidade)}</div>
+          <div style="font-size:0.7rem;color:var(--muted);">mín: ${escHtml(formatQtd(i.estoque_minimo,i.unidade))}</div>
           <div style="background:var(--border);border-radius:4px;height:4px;margin-top:4px;">
             <div style="background:${cor};height:4px;border-radius:4px;width:${pct}%;transition:width 0.3s;"></div>
           </div>
         </div>
         <div style="display:flex;gap:6px;flex-shrink:0;">
-          <button class="action-btn" style="background:var(--green-bg);color:var(--green);border-color:#A5D5B5;" onclick="abrirEntradaInsumo(${i.id},'${i.nome.replace(/'/g,"\\'")}','${i.unidade}')">+ Mov.</button>
+          <button class="action-btn" style="background:var(--green-bg);color:var(--green);border-color:#A5D5B5;" onclick="abrirEntradaInsumo(${i.id},'${jq(i.nome)}','${jq(i.unidade)}')">+ Mov.</button>
           <button class="action-btn" style="background:var(--purple-bg);color:var(--purple);border-color:#CEBEF0;" onclick="abrirModalInsumo(${i.id})">✏️ Editar</button>
-          <button class="action-btn btn-reject" onclick="excluirInsumo(${i.id},'${i.nome.replace(/'/g,"\\'")}')">🗑️</button>
+          <button class="action-btn btn-reject" onclick="excluirInsumo(${i.id},'${jq(i.nome)}')">🗑️</button>
         </div>
       </div>
     </div>`;
@@ -4142,8 +4159,8 @@ function renderReceitasLista() {
       const custo = (parseFloat(ing.quantidade)||0) * (parseFloat(insumo.preco_por_unidade)||0);
       custoIngredientes += custo;
       return `<div style="display:flex;justify-content:space-between;font-size:0.8rem;padding:3px 0;border-bottom:1px solid var(--border);">
-        <span>${insumo.nome}</span>
-        <span style="color:var(--muted);">${formatQtd(ing.quantidade,insumo.unidade)}</span>
+        <span>${escHtml(insumo.nome)}</span>
+        <span style="color:var(--muted);">${escHtml(formatQtd(ing.quantidade,insumo.unidade))}</span>
         <span style="color:var(--brown);">R$ ${custo.toLocaleString('pt-BR',{minimumFractionDigits:4,maximumFractionDigits:4})}</span>
       </div>`;
     }).join('');
@@ -4162,7 +4179,7 @@ function renderReceitasLista() {
         const custoPorG = recReceita.rendimento > 0 ? custoLote/recReceita.rendimento : 0;
         custoRecheio = custoPorG * r.recheio_qtd_por_unidade * r.rendimento;
         recheioHtml = `<div style="display:flex;justify-content:space-between;font-size:0.8rem;padding:3px 0;border-bottom:1px solid var(--border);color:var(--pink-dark);">
-          <span>🥣 ${recReceita.produto_nome}</span>
+          <span>🥣 ${escHtml(recReceita.produto_nome)}</span>
           <span>${r.recheio_qtd_por_unidade}g/un × ${r.rendimento} un</span>
           <span>R$ ${custoRecheio.toLocaleString('pt-BR',{minimumFractionDigits:4,maximumFractionDigits:4})}</span>
         </div>`;
@@ -4176,7 +4193,7 @@ function renderReceitasLista() {
     return `<div class="order-card" style="margin-bottom:10px;${isRecheio?'border-color:var(--pink-border);':''}">
       <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:0.75rem;flex-wrap:wrap;gap:8px;">
         <div>
-          <div style="font-weight:500;font-size:1rem;">${isRecheio?'🥣 ':'🍪 '}${r.produto_nome}</div>
+          <div style="font-weight:500;font-size:1rem;">${isRecheio?'🥣 ':'🍪 '}${escHtml(r.produto_nome)}</div>
           <div style="font-size:0.75rem;color:var(--muted);margin-top:2px;">Rendimento: ${r.rendimento} ${isRecheio?'g/porções':'unidades'}</div>
         </div>
         <div style="text-align:right;">
@@ -4189,7 +4206,7 @@ function renderReceitasLista() {
       ${recheioHtml}
       <div style="display:flex;gap:6px;margin-top:0.75rem;">
         <button class="action-btn" style="background:var(--purple-bg);color:var(--purple);border-color:#CEBEF0;" onclick="abrirModalReceita(${r.id})">✏️ Editar</button>
-        <button class="action-btn btn-reject" onclick="excluirReceita(${r.id},'${r.produto_nome.replace(/'/g,"\\'")}')">🗑️ Excluir</button>
+        <button class="action-btn btn-reject" onclick="excluirReceita(${r.id},'${jq(r.produto_nome)}')">🗑️ Excluir</button>
       </div>
     </div>`;
   };
@@ -4208,7 +4225,7 @@ function atualizarFiltroInsumos() {
   const sel = document.getElementById('inv-filtro-insumo');
   const val = sel.value;
   sel.innerHTML = '<option value="">Todos os insumos</option>' +
-    insumosCache.map(i => `<option value="${i.id}"${i.id==val?' selected':''}>${i.nome}</option>`).join('');
+    insumosCache.map(i => `<option value="${i.id}"${i.id==val?' selected':''}>${escHtml(i.nome)}</option>`).join('');
 }
 
 function filtrarMovInsumos() {
@@ -4232,11 +4249,11 @@ function filtrarMovInsumos() {
     const eh_entrada = m.tipo.startsWith('entrada');
     return `<div class="mov-row">
       <div style="flex:1;min-width:0;">
-        <div style="font-weight:500;font-size:0.85rem;">${nome}</div>
-        <div style="font-size:0.72rem;color:var(--muted);">${data} às ${hora}${m.observacao?' · '+m.observacao:''}</div>
+        <div style="font-weight:500;font-size:0.85rem;">${escHtml(nome)}</div>
+        <div style="font-size:0.72rem;color:var(--muted);">${data} às ${hora}${escHtml(m.observacao?' · '+m.observacao:'')}</div>
       </div>
       <span class="mov-tipo ${tipoColor[m.tipo]||''}">${tipoLabel[m.tipo]||m.tipo}</span>
-      <span class="${eh_entrada?'mov-qtd-pos':'mov-qtd-neg'}" style="min-width:70px;text-align:right;">${eh_entrada?'+':'-'}${formatQtd(m.quantidade,unidade)}</span>
+      <span class="${eh_entrada?'mov-qtd-pos':'mov-qtd-neg'}" style="min-width:70px;text-align:right;">${eh_entrada?'+':'-'}${escHtml(formatQtd(m.quantidade,unidade))}</span>
     </div>`;
   }).join('') : '<p style="text-align:center;color:var(--muted);padding:1.5rem;font-size:0.85rem;">Nenhuma movimentação encontrada.</p>';
 }
@@ -4580,7 +4597,7 @@ function popularSelectRecheios() {
   const sel = document.getElementById('rec-recheio-id');
   const valAtual = sel.value;
   sel.innerHTML = '<option value="">Selecione o recheio...</option>' +
-    recheios.map(r => `<option value="${r.id}"${r.id==valAtual?' selected':''}>${r.produto_nome}</option>`).join('');
+    recheios.map(r => `<option value="${r.id}"${r.id==valAtual?' selected':''}>${escHtml(r.produto_nome)}</option>`).join('');
 }
 
 function abrirModalReceita(id) {
@@ -4598,8 +4615,8 @@ function abrirModalReceita(id) {
   selProd.innerHTML = '<option value="">Selecione o produto...</option>' +
     produtosAdmin.map(p => {
       const jaTemReceita = nomesComReceita.includes(p.nome) && (!id || receitasCache.find(r=>r.id==id)?.produto_nome !== p.nome);
-      return `<option value="${p.nome}" ${jaTemReceita?'disabled':''}>
-        ${p.emoji||'🛍️'} ${p.nome}${jaTemReceita?' (já tem receita)':''}
+      return `<option value="${escHtml(p.nome)}" ${jaTemReceita?'disabled':''}>
+        ${escHtml(p.emoji||'🛍️')} ${escHtml(p.nome)}${jaTemReceita?' (já tem receita)':''}
       </option>`;
     }).join('');
 
@@ -4655,7 +4672,7 @@ function abrirModalReceita(id) {
 let ingLinhaCount = 0;
 function addIngredienteModal(insumoId=null, qtd=null, ingId=null) {
   const opts = insumosCache.map(i =>
-    `<option value="${i.id}" data-preco="${i.preco_por_unidade}" data-unidade="${i.unidade}"${i.id==insumoId?' selected':''}>${i.nome} (${i.unidade})</option>`
+    `<option value="${i.id}" data-preco="${escHtml(i.preco_por_unidade)}" data-unidade="${escHtml(i.unidade)}"${i.id==insumoId?' selected':''}>${escHtml(i.nome)} (${escHtml(i.unidade)})</option>`
   ).join('');
   const div = document.createElement('div');
   div.style.cssText = 'display:flex;gap:8px;align-items:center;';
@@ -4905,13 +4922,13 @@ function renderEstoqueCards(estoque) {
     return `<div class="estoque-card">
       <span class="estoque-emoji">${EMOJIS_SABOR[e.produto_nome]||'🍪'}</span>
       <div class="estoque-info">
-        <div class="estoque-nome">${e.produto_nome}</div>
+        <div class="estoque-nome">${escHtml(e.produto_nome)}</div>
         <div class="estoque-qtd ${cls}">${e.quantidade} <span style="font-size:0.9rem;font-weight:400;color:var(--muted);">unidades</span></div>
         <div style="font-size:0.75rem;color:var(--muted);margin-top:2px;">${label}</div>
       </div>
       <div class="estoque-acoes">
-        <button class="action-btn" style="background:#E8F5EE;color:#1A6B3C;border-color:#A5D5B5;" onclick="abrirLancamento('${e.produto_nome}','entrada')">+ Entrada</button>
-        <button class="action-btn" style="background:var(--red-bg);color:var(--red);border-color:#F0B5B5;" onclick="abrirLancamento('${e.produto_nome}','saida')">− Saída</button>
+        <button class="action-btn" style="background:#E8F5EE;color:#1A6B3C;border-color:#A5D5B5;" onclick="abrirLancamento('${jq(e.produto_nome)}','entrada')">+ Entrada</button>
+        <button class="action-btn" style="background:var(--red-bg);color:var(--red);border-color:#F0B5B5;" onclick="abrirLancamento('${jq(e.produto_nome)}','saida')">− Saída</button>
       </div>
     </div>`;
   }).join('');
@@ -4935,7 +4952,7 @@ function abrirLancamento(produto, direcao) {
 
   const tipos = direcao === 'entrada' ? tiposEntrada : tiposSaida;
   document.getElementById('est-tipo-grid').innerHTML = tipos.map((t,i) =>
-    `<div onclick="selecionarTipoMov(this,'${t.valor}')" style="border:1.5px solid var(--pink-border);border-radius:10px;padding:0.75rem;cursor:pointer;text-align:center;transition:all 0.15s;${i===0?'border-color:var(--tiffany);background:var(--tiffany-pale);':''}" data-tipo="${t.valor}">
+    `<div onclick="selecionarTipoMov(this,'${jq(t.valor)}')" style="border:1.5px solid var(--pink-border);border-radius:10px;padding:0.75rem;cursor:pointer;text-align:center;transition:all 0.15s;${i===0?'border-color:var(--tiffany);background:var(--tiffany-pale);':''}" data-tipo="${t.valor}">
       <div style="font-weight:500;font-size:0.85rem;">${t.label}</div>
       <div style="font-size:0.72rem;color:var(--muted);margin-top:2px;">${t.desc}</div>
     </div>`).join('');
@@ -5024,8 +5041,8 @@ function filtrarMovimentos() {
       <div style="display:flex;align-items:center;gap:8px;flex:1;min-width:0;">
         <span style="font-size:1.1rem;">${EMOJIS_SABOR[m.produto_nome]||'🍪'}</span>
         <div>
-          <div style="font-weight:500;">${m.produto_nome}</div>
-          <div style="font-size:0.72rem;color:var(--muted);">${data} às ${hora}${m.observacao?' · '+m.observacao:''}</div>
+          <div style="font-weight:500;">${escHtml(m.produto_nome)}</div>
+          <div style="font-size:0.72rem;color:var(--muted);">${data} às ${hora}${escHtml(m.observacao?' · '+m.observacao:'')}</div>
         </div>
       </div>
       <span class="mov-tipo ${tipoClasse[m.tipo]||''}">${tipoLabel[m.tipo]||m.tipo}</span>
